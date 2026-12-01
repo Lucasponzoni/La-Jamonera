@@ -209,6 +209,21 @@
 .panel-chart-type-group > sl-button.is-active::part(base) { color: var(--lj-accent); background: var(--lj-accent-soft); }
 .panel-chart-type-group sl-icon { font-size: 15px; }
 
+/* Rango rápido (60/30/15/7 días, hoy): mismo estilo que el grupo de tipo de gráfico */
+.panel-range-quick { flex: 0 0 auto; }
+.panel-range-quick > sl-button::part(base) {
+  height: calc(var(--sl-input-height-medium) - 2px);
+  min-height: 0;
+  align-items: center;
+  color: var(--lj-muted);
+  background: var(--lj-surface);
+  font-size: 12px;
+  font-weight: 600;
+}
+.panel-range-quick > sl-button::part(label) { padding: 0 8px; line-height: 1; white-space: nowrap; }
+.panel-range-quick > sl-button::part(base):hover { color: var(--lj-accent); background: var(--lj-accent-soft); }
+.panel-range-quick > sl-button.is-active::part(base) { color: var(--lj-accent); background: var(--lj-accent-soft); }
+
 .panel-chart-canvas-wrap {
   position: relative;
   width: 100%;
@@ -447,6 +462,8 @@
     flex-wrap: wrap;
   }
   .panel-chart-controls .panel-range-input { flex: 1 1 160px; width: auto; min-width: 0; }
+  .panel-range-quick { order: -1; width: 100%; }
+  .panel-range-quick > sl-button { flex: 1 1 0; }
   .panel-chart-canvas-wrap { height: 340px; }
   .lj-home-greeting-title { font-size: 18px; }
 }

@@ -86,7 +86,7 @@
   <link rel="stylesheet" href="./CSS/legacy/22-planilla-protocolo.css?v=202611011430">
   <link rel="stylesheet" href="./CSS/legacy/23-configuracion.css?v=202610182133">
   <link rel="stylesheet" href="./CSS/legacy/23-trazabilidad-v3.css?v=202611011430">
-  <link rel="stylesheet" href="./CSS/panel.css?v=202610182133">
+  <link rel="stylesheet" href="./CSS/panel.css?v=202612012230">
 </head>
 <body>
   <main class="app-shell container-fluid px-0">
@@ -180,6 +180,13 @@
                     <sl-button variant="text" type="button" class="lj-icon-btn panel-chart-type-btn" data-chart-type="bar" title="Barras verticales" aria-label="Barras verticales"><sl-icon name="bar-chart-fill"></sl-icon></sl-button>
                     <sl-button variant="text" type="button" class="lj-icon-btn panel-chart-type-btn" data-chart-type="line" title="Línea" aria-label="Línea"><sl-icon name="graph-up"></sl-icon></sl-button>
                     <sl-button variant="text" type="button" class="lj-icon-btn panel-chart-type-btn" data-chart-type="doughnut" title="Dona" aria-label="Dona"><sl-icon name="pie-chart-fill"></sl-icon></sl-button>
+                  </div>
+                  <div class="lj-btn-group panel-range-quick" role="group" aria-label="Rango rápido">
+                    <sl-button variant="text" type="button" class="panel-range-btn is-active" data-range-days="60" title="Últimos 60 días">60 d</sl-button>
+                    <sl-button variant="text" type="button" class="panel-range-btn" data-range-days="30" title="Últimos 30 días">30 d</sl-button>
+                    <sl-button variant="text" type="button" class="panel-range-btn" data-range-days="15" title="Últimos 15 días">15 d</sl-button>
+                    <sl-button variant="text" type="button" class="panel-range-btn" data-range-days="7" title="Últimos 7 días">7 d</sl-button>
+                    <sl-button variant="text" type="button" class="panel-range-btn" data-range-days="1" title="Hoy">Hoy</sl-button>
                   </div>
                   <input id="panelChartRange" class="lj-input panel-range-input" placeholder="Filtrar rango de fechas" aria-label="Rango de fechas">
                 </div>
@@ -624,7 +631,7 @@
   <script defer src="./JS/configuracion.js?v=202610182133"></script>
   <script defer src="./JS/firebase-indexes.js?v=202610182133"></script>
   <script defer src="./JS/email_sender.js?v=202610182133"></script>
-  <script defer src="./JS/panelcontrol.js?v=202610182133"></script>
+  <script defer src="./JS/panelcontrol.js?v=202612012230"></script>
   <script defer src="./JS/ingredientes.js?v=202610182133"></script>
   <script defer src="./JS/documentos_impresion.js?v=202611011900"></script>
   <script defer src="./JS/recetas.js?v=202611011900"></script>

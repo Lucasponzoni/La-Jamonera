@@ -1194,20 +1194,45 @@ const printReport = async (report) => {
     });
   };
 
-  const initRange = () => {
-    if (!window.flatpickr || !rangeInput) return;
+  // Rango del gráfico: por defecto últimos 60 días; botones rápidos 60/30/15/7 días y hoy (incluyen el día de hoy).
+  const rangeForDays = (days) => {
     const end = new Date();
-    const start = new Date();
-    start.setDate(end.getDate() - 14);
-    state.range = [start, end];
-    window.flatpickr(rangeInput, {
+    end.setHours(0, 0, 0, 0);
+    const start = new Date(end);
+    start.setDate(end.getDate() - (days - 1));
+    return [start, end];
+  };
+  const quickGroup = document.querySelector('#panelProduccion .panel-range-quick');
+  const markQuick = (days) => {
+    quickGroup?.querySelectorAll('[data-range-days]').forEach((el) => el.classList.toggle('is-active', Number(el.dataset.rangeDays) === days));
+  };
+  let rangePicker = null;
+
+  const initRange = () => {
+    state.range = rangeForDays(60);
+    markQuick(60);
+    if (quickGroup && quickGroup.dataset.bound !== '1') {
+      quickGroup.dataset.bound = '1';
+      quickGroup.addEventListener('click', (event) => {
+        const btn = event.target.closest('[data-range-days]');
+        if (!btn) return;
+        const days = Number(btn.dataset.rangeDays);
+        state.range = rangeForDays(days);
+        markQuick(days);
+        rangePicker?.setDate(state.range, false);
+        renderChart();
+      });
+    }
+    if (!window.flatpickr || !rangeInput) return;
+    rangePicker = window.flatpickr(rangeInput, {
       mode: 'range',
       dateFormat: 'Y-m-d',
       locale: window.flatpickr?.l10ns?.es || 'es',
-      defaultDate: [start, end],
+      defaultDate: state.range,
       onChange: (dates) => {
         if (dates.length === 2) {
           state.range = dates;
+          markQuick(0);
           renderChart();
         }
       }
