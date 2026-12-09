@@ -664,7 +664,7 @@ sl-dialog.vl-dialog { --width: min(760px, 96vw); }
 .vc-tabla td:nth-child(3) > b { white-space: nowrap; }
 /* Conciliación: vista «Ya en IM5» (historial completo, agrupado por grabación) */
 .vc-tabla tr.vc-grab-cab td { background: color-mix(in srgb, var(--lj-success, #16a34a) 10%, var(--lj-surface)); font-size: .86rem; padding: 10px 14px; }
-.vc-grab-acc { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+.vc-grab-acc, .vc-tabla tr.vc-sep td span.vc-grab-acc { display: inline-flex !important; flex-wrap: wrap; gap: 8px; margin-left: 0; }
 /* Detalle de un cobro conciliado en IM5 */
 .vc-kv { display: grid; grid-template-columns: minmax(120px, 38%) 1fr; gap: 4px 12px; margin: 0 0 6px; padding: 8px 12px; border: 1px solid var(--lj-border); border-radius: 10px; background: var(--lj-surface-2); font-size: .84rem; }
 .vc-kv dt { color: var(--lj-muted); font-weight: 600; }
