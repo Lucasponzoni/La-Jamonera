@@ -1914,6 +1914,8 @@
       try {
         url = await uploadImageToStorage(item.file, 'inventario/facturas');
       } catch (error) {
+        // La capa de datos ya reintentó (429, cortes de red); si llega acá, queda el motivo real en la consola.
+        console.warn('[Inventario] no se pudo subir el adjunto', item.name, error);
         status = 'error';
         errorMessage = 'No se pudo subir';
       } finally {

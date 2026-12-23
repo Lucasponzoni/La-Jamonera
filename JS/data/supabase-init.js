@@ -23,12 +23,15 @@
     if (value === undefined) return null;
     try { return JSON.parse(JSON.stringify(value)); } catch (_) { return value; }
   };
+  // Al invalidar una ruta también se marcan «viejas» las lecturas de esa ruta que están en vuelo: salieron antes
+  // del cambio, así que su resultado no se guarda en caché ni se comparte con quien lea después.
   const invalidateCache = (path = '/') => {
     const target = normalizePath(path);
-    [...cache.keys()].forEach((key) => {
-      if (target === '/' || key === target || key.startsWith(`${target}/`) || target.startsWith(`${key}/`)) cache.delete(key);
-    });
+    const overlaps = (key) => target === '/' || key === target || key.startsWith(`${target}/`) || target.startsWith(`${key}/`);
+    [...cache.keys()].forEach((key) => { if (overlaps(key)) cache.delete(key); });
+    pendingReads.forEach((entry, key) => { if (overlaps(key)) entry.stale = true; });
   };
+  const clearCacheAll = () => { cache.clear(); pendingReads.forEach((entry) => { entry.stale = true; }); };
   const setCache = (path, value) => cache.set(normalizePath(path), { value: clone(value), ts: Date.now() });
   const isIndexPath = (path = '') => /(^|\/)(ingredientes_index|inventario_index|recetas_index|produccion_index|informes_index|reparto_index|analisis_quimicos_index|_index_meta)(\/|$)/.test(normalizePath(path));
   const getCached = (path) => {
@@ -38,6 +41,12 @@
     if (Date.now() - entry.ts > (isIndexPath(key) ? INDEX_CACHE_TTL_MS : CACHE_TTL_MS)) { cache.delete(key); return { hit: false }; }
     return { hit: true, value: clone(entry.value) };
   };
+  // Las entradas vencidas sólo se borraban al volver a pedir la misma ruta: en una sesión larga quedaban en memoria
+  // copias de todo lo consultado (un inventario completo son decenas de MB). Se barren una vez por minuto.
+  setInterval(() => {
+    const now = Date.now();
+    cache.forEach((entry, key) => { if (now - entry.ts > (isIndexPath(key) ? INDEX_CACHE_TTL_MS : CACHE_TTL_MS)) cache.delete(key); });
+  }, 60_000);
 
   // ---------- SDK y cliente ----------
   const loadSdk = () => new Promise((resolve, reject) => {
@@ -74,16 +83,35 @@
     out.cause = error;
     return out;
   };
+  // Fallas pasajeras (se cortó la red, 429, 502/503/504, la base sin conexiones libres): se reintenta con una
+  // espera creciente en vez de mostrar el error al primer tropiezo.
+  //  · Lecturas: hasta 3 intentos.
+  //  · Escrituras (lj_set / lj_update): sólo si el servidor contestó 429 o 503, es decir, cuando rechazó el pedido
+  //    sin ejecutarlo. Repetirlas es inocuo (guardan el mismo valor en la misma ruta). Ante un corte de red o un
+  //    tiempo agotado NO se repiten: no se sabe si llegaron.
+  const RETRY_WAITS_MS = [700, 2000];
+  const READ_RPCS = new Set(['lj_get', 'lj_keys', 'lj_get_many', 'lj_sizes']);
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const isTransientFailure = (status, error, isRead) => {
+    if (status === 429 || status === 503) return true;
+    if (!isRead) return false;
+    if (status === 502 || status === 504) return true;
+    // supabase-js devuelve status 0 y el texto del TypeError cuando fetch no llegó a conectar.
+    return !status && /failed to fetch|networkerror|load failed|network request failed/i.test(String(error?.message || ''));
+  };
   const rpc = async (fn, args, label) => {
     await clientReady;
-    const run = client.rpc(fn, args);
-    let timer;
-    const timeout = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`Se agotó el tiempo de ${label}. Revisá la conexión a internet.`)), READ_TIMEOUT_MS); });
-    try {
-      const { data, error } = await Promise.race([run, timeout]);
-      if (error) throw toError(error, label);
-      return data;
-    } finally { clearTimeout(timer); }
+    const isRead = READ_RPCS.has(fn);
+    for (let attempt = 0; ; attempt += 1) {
+      let timer;
+      const timeout = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`Se agotó el tiempo de ${label}. Revisá la conexión a internet.`)), READ_TIMEOUT_MS); });
+      try {
+        const { data, error, status } = await Promise.race([client.rpc(fn, args), timeout]);
+        if (!error) return data;
+        if (attempt >= RETRY_WAITS_MS.length || navigator.onLine === false || !isTransientFailure(status, error, isRead)) throw toError(error, label);
+      } finally { clearTimeout(timer); }
+      await sleep(RETRY_WAITS_MS[attempt] + Math.random() * 400);
+    }
   };
 
   // ---------- Auth (forma de Firebase) ----------
@@ -109,7 +137,7 @@
     client.auth.onAuthStateChange((_event, session) => {
       const before = currentSession?.user?.id || '';
       currentSession = session || null;
-      if ((session?.user?.id || '') !== before) cache.clear();
+      if ((session?.user?.id || '') !== before) clearCacheAll();
       authListeners.forEach((cb) => { try { cb(userFromSession(currentSession)); } catch (e) { console.error(e); } });
     });
     return userFromSession(currentSession);
@@ -131,7 +159,7 @@
     },
     async signOut() {
       await clientReady;
-      cache.clear();
+      clearCacheAll();
       await client.auth.signOut();
       currentSession = null;
     },
@@ -241,12 +269,19 @@
     const key = normalizePath(path);
     const cached = getCached(key);
     if (cached.hit) return cached.value;
-    if (pendingReads.has(key)) return clone(await pendingReads.get(key));
-    const promise = readRemote(key)
-      .then((value) => { setCache(key, value); snapFromRead(key, value); return value; })
-      .finally(() => pendingReads.delete(key));
-    pendingReads.set(key, promise);
-    return clone(await promise);
+    const pending = pendingReads.get(key);
+    // Una lectura en vuelo se comparte sólo si nadie escribió en esa ruta desde que salió.
+    if (pending && !pending.stale) return clone(await pending.promise);
+    const entry = { stale: false, promise: null };
+    entry.promise = readRemote(key)
+      .then((value) => {
+        // Si mientras tanto se escribió en la ruta, el valor puede ser viejo: se entrega a quien lo pidió, pero no se cachea.
+        if (!entry.stale) { setCache(key, value); snapFromRead(key, value); }
+        return value;
+      })
+      .finally(() => { if (pendingReads.get(key) === entry) pendingReads.delete(key); });
+    pendingReads.set(key, entry);
+    return clone(await entry.promise);
   };
 
   // ---------- Escrituras ----------
@@ -327,7 +362,7 @@
     rawUpdate: update,
     bulkUpdate: update,
     primeCache: (path, value) => setCache(path, value),
-    clearCache: (path = '') => { if (!path) cache.clear(); else invalidateCache(path); }
+    clearCache: (path = '') => { if (!path) clearCacheAll(); else invalidateCache(path); }
   };
 
   // ---------- ref(path) estilo Firebase (subconjunto usado por el sitio) ----------
@@ -353,13 +388,21 @@
       remove: async () => { await waitForAuth(); await setRemote(key, null); invalidateCache(key); },
       on(event, cb) {
         if (event !== 'value') return cb;
-        const fire = async () => { try { cb(snapshotOf(key, await readRemote(key))); } catch (e) { console.warn('[Supabase realtime]', key, e); } };
-        waitForAuth().then(fire).catch(() => {});
+        // El primer aviso sale de la caché cuando la ruta se acaba de leer (antes repetía la lectura completa: en el
+        // inicio eran ~1,2 MB de índices pedidos dos veces). Los avisos por cambios releen y dejan la caché al día,
+        // así el que se entera del cambio y vuelve a leer no dispara otra descarga.
+        const fire = async (fresh) => {
+          try {
+            if (fresh) invalidateCache(key);
+            cb(snapshotOf(key, await read(key)));
+          } catch (e) { console.warn('[Supabase realtime]', key, e); }
+        };
+        waitForAuth().then(() => fire(false)).catch(() => {});
         const rule = REALTIME.find((r) => r.re.test(key));
         if (rule) {
           clientReady.then(() => {
             let timer = null;
-            const debounced = () => { clearTimeout(timer); timer = setTimeout(() => { invalidateCache(key); fire(); }, 400); };
+            const debounced = () => { clearTimeout(timer); timer = setTimeout(() => fire(true), 400); };
             const filter = rule.table === 'rtdb_raw' ? { filter: `path=eq.${key.split('/').slice(0, 2).join('/')}` } : {};
             const channel = client.channel(`lj:${key}:${Math.random().toString(36).slice(2, 7)}`)
               .on('postgres_changes', { event: '*', schema: 'public', table: rule.table, ...filter }, debounced)
@@ -411,16 +454,43 @@
       return file;
     }
   };
+  // Subidas: como mucho 3 a la vez (una factura de varias hojas abría una conexión por hoja y Storage contestaba
+  // 429 «too_many_connections») y con reintento ante fallas pasajeras. Repetir es seguro: misma ruta y upsert.
+  const MAX_UPLOADS = 3;
+  const UPLOAD_RETRY_WAITS_MS = [1000, 2500, 5000];
+  let uploadsRunning = 0;
+  const uploadQueue = [];
+  const acquireUploadSlot = () => {
+    if (uploadsRunning < MAX_UPLOADS) { uploadsRunning += 1; return Promise.resolve(); }
+    return new Promise((resolve) => uploadQueue.push(resolve));
+  };
+  // Si hay alguien esperando, el lugar pasa directo (sin liberar el contador).
+  const releaseUploadSlot = () => { const next = uploadQueue.shift(); if (next) next(); else uploadsRunning -= 1; };
+  const isTransientUploadError = (error) => {
+    const status = Number(error?.status || error?.statusCode || 0);
+    const text = `${error?.name || ''} ${error?.message || ''} ${error?.error || ''}`;
+    return status === 429 || status >= 500 || /too[_ ]many|rate limit|timed? ?out|failed to fetch|networkerror|load failed|StorageUnknownError/i.test(text);
+  };
   const makeStorageRef = (path = '') => ({
     fullPath: storagePath(path),
     child: (sub) => makeStorageRef(`${storagePath(path)}${path ? '/' : ''}${storagePath(sub)}`),
     async put(file, metadata = {}) {
       await waitForAuth();
       const body = await toWebp(file, storagePath(path));
-      const { error } = await client.storage.from(CFG.bucket).upload(storagePath(path), body, {
-        upsert: true, contentType: body !== file ? 'image/webp' : (metadata.contentType || file?.type || undefined), cacheControl: '3600'
-      });
-      if (error) throw new Error(`No se pudo subir el archivo: ${error.message}`);
+      await acquireUploadSlot();
+      try {
+        for (let attempt = 0; ; attempt += 1) {
+          const { error } = await client.storage.from(CFG.bucket).upload(storagePath(path), body, {
+            upsert: true, contentType: body !== file ? 'image/webp' : (metadata.contentType || file?.type || undefined), cacheControl: '3600'
+          });
+          if (!error) break;
+          if (attempt >= UPLOAD_RETRY_WAITS_MS.length || navigator.onLine === false || !isTransientUploadError(error)) {
+            throw new Error(`No se pudo subir el archivo: ${error.message}`);
+          }
+          console.warn('[Supabase storage] subida fallida, se reintenta', storagePath(path), error.message);
+          await sleep(UPLOAD_RETRY_WAITS_MS[attempt] + Math.random() * 500);
+        }
+      } finally { releaseUploadSlot(); }
       return { ref: makeStorageRef(path), metadata: { fullPath: storagePath(path) } };
     },
     async getDownloadURL() {
