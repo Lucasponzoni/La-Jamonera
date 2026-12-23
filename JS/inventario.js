@@ -1425,6 +1425,9 @@
         const ingredient = state.ingredientes[id];
         if (ingredient) normalizeInventoryRecordForIngredient(ingredient);
         state.inventoryDetailLoaded[id] = true;
+        // El control de «Ingreso duplicado» usa un índice de facturas por producto que se armaba al cargar la lista,
+        // cuando los registros todavía no traen lotes: quedaba vacío y el duplicado no se detectaba.
+        rebuildInventarioIndexes();
       }
     } catch (error) {
       console.warn('[Inventario] No se pudo leer detalle exacto de inventario.', id, error);
