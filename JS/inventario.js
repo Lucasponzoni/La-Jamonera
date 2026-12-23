@@ -9407,6 +9407,7 @@
 
   const loadInventario = async () => {
     setStateView('loading');
+    syncIaSwitch();
     try {
       await loadData();
       if (!Object.keys(state.ingredientes).length) {
@@ -9529,9 +9530,13 @@
   const syncIaSwitch = async () => {
     if (!iaSwitch || !window.laJamoneraProxy) return;
     try {
+      // Se consulta al abrir Inventario, con la sesión ya recuperada. Antes corría al cargar la página, cuando
+      // todavía no había usuario: fallaba siempre («usuario no autenticado») y el switch quedaba apagado y gris.
+      await window.laJamoneraReady;
       const [estado, me] = await Promise.all([
-        window.laJamoneraProxy.getJson('/auto-egresos/estado').then((r) => r.json()),
-        window.laJamoneraProxy.getJson('/me').then((r) => r.json()).catch(() => ({}))
+        window.laJamoneraProxy.getJson('/auto-egresos/estado').then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); }),
+        // Los permisos ya los pidió JS/data/authz.js (/me): no hace falta otro pedido.
+        Promise.resolve(window.LJMe).then((value) => value || {}, () => ({}))
       ]);
       iaSwitch.checked = Boolean(estado.enabled);
       iaSwitch.disabled = !me.admin;
@@ -9563,7 +9568,6 @@
       await syncIaSwitch();
     }
   });
-  syncIaSwitch();
   nodes.weeklyConfigBtn?.addEventListener('click', openWeeklyConfigManager);
   nodes.createIngredientBtn?.addEventListener('click', openCreateIngredient);
   nodes.toolbarCreateBtn?.addEventListener('click', openCreateIngredient);
