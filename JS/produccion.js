@@ -11658,7 +11658,6 @@
     win.document.close();
     win.focus();
     await waitPrintAssets(win);
-    onProgress?.(100);
     win.print();
   });
   nodes.historyMassPlanillasBtn?.addEventListener('click', openMassPlanillasByPeriod);
