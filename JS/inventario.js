@@ -374,6 +374,8 @@
   });
 
   const downloadFrozenInfoPdf = async () => {
+    // jsPDF se baja recién cuando hace falta (ya no en cada carga de página).
+    await window.ljLib?.('jspdf');
     if (!window.jspdf?.jsPDF) {
       openIosSwal({ title: 'No se pudo generar', html: '<p>No se pudo cargar la libreria PDF. Reintenta en unos segundos.</p>', icon: 'error', confirmButtonText: 'Entendido' });
       return;
@@ -5358,12 +5360,14 @@
   };
 
   const makeWorkbook = async ({ fileName, sheetName, headers, rows }) => {
+    // ExcelJS se baja recién acá (ya no en cada carga de página); el aviso de exportación cubre la espera.
+    showExcelPreparing();
+    await window.ljLib?.('exceljs');
     if (!window.ExcelJS) {
       await openIosSwal({ title: 'Excel no disponible', html: '<p>No se pudo cargar la librería ExcelJS.</p>', icon: 'error', confirmButtonText: 'Entendido' });
       return;
     }
 
-    showExcelPreparing();
     try {
       const wb = new window.ExcelJS.Workbook();
       const ws = wb.addWorksheet(sheetName);
@@ -8776,6 +8780,7 @@
           const exportExcelBtn = event.target.closest('#inventarioProviderExportExcelBtn');
           if (exportExcelBtn) {
             await withButtonSpinner(exportExcelBtn, async () => {
+              await window.ljLib?.('exceljs');
               if (!window.ExcelJS) {
                 await openIosSwal({ title: 'Excel no disponible', html: '<p>No se pudo cargar la librería ExcelJS.</p>', icon: 'error', confirmButtonText: 'Entendido' });
                 return;
@@ -9150,6 +9155,7 @@
             importBtn.disabled = true;
             if (icon) icon.className = 'fa-solid fa-spinner fa-spin';
             try {
+              await window.ljLib?.('exceljs');
               if (!window.ExcelJS) {
                 await openIosSwal({ title: 'Excel no disponible', html: '<p>No se pudo cargar la librería ExcelJS.</p>', icon: 'error', confirmButtonText: 'Entendido' });
                 return;

@@ -256,6 +256,8 @@ const printReport = async (report) => {
   });
 
   if (!choice.isConfirmed && !choice.isDenied) return;
+  // «Descargar PDF»: pdfmake empieza a bajar mientras se contesta la pregunta siguiente.
+  if (choice.isDenied) window.ljLib?.warm('pdfmake');
 
   const attachmentsChoice = await openIosSwal({
     title: 'Imprimir período',
@@ -284,6 +286,9 @@ const printReport = async (report) => {
     );
 
     const latestReport = await fetchLatestReportData(report);
+
+    // pdfmake, sus fuentes y html-to-pdfmake (~2 MB) se bajan recién al pedir el PDF; el aviso "Procesando" ya está abierto.
+    if (!choice.isConfirmed) await window.ljLib?.('pdfmake');
 
     if (choice.isConfirmed) {
       await printReportDirect(latestReport, includeAttachments);
@@ -1009,7 +1014,21 @@ const printReport = async (report) => {
 
   const drawChart = (top, type, { force = false } = {}) => {
     if (!window.echarts) {
-      nodes.produccion.innerHTML = '<div class="panel-empty">No se pudo cargar la librería de gráficos.</div>';
+      // ECharts ya no frena el arranque de la página: se baja en paralelo. Si todavía no llegó queda el
+      // esqueleto y se dibuja al terminar; el mensaje de error aparece sólo si de verdad no se pudo cargar
+      // (y el próximo intento vuelve a pedirla).
+      if (!window.ljLib || chartState.libState === 'failed') {
+        chartState.libState = '';
+        nodes.produccion.innerHTML = '<div class="panel-empty">No se pudo cargar la librería de gráficos.</div>';
+        return;
+      }
+      if (chartState.libState !== 'loading') {
+        chartState.libState = 'loading';
+        window.ljLib('echarts').then((ok) => {
+          chartState.libState = ok ? '' : 'failed';
+          if (chartState.lastTop && chartState.lastTop.length) drawChart(chartState.lastTop, chartState.type, { force: true });
+        });
+      }
       return;
     }
     const el = ensureChartDom();
@@ -1239,6 +1258,8 @@ const printReport = async (report) => {
     });
   };
 
+  // El gráfico está en la primera pantalla: ECharts se pide ya, en paralelo con los datos.
+  window.ljLib?.warm('echarts');
   initRange();
   renderGreeting();
   loadOnce().then(attachRealtimeListeners);

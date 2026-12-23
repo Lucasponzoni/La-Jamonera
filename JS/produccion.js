@@ -1115,8 +1115,24 @@
       }
     });
   };
-  const exportStyledExcel = async ({ fileName, sheetName, headers, rows, headerFill }) => {
-    if (!window.ExcelJS) return;
+  // Una exportación a la vez: un segundo clic mientras se baja ExcelJS o se arma el archivo lo descargaba dos veces.
+  let styledExcelBusy = false;
+  const exportStyledExcel = async (options) => {
+    if (styledExcelBusy) return;
+    styledExcelBusy = true;
+    try {
+      await runStyledExcelExport(options);
+    } finally {
+      styledExcelBusy = false;
+    }
+  };
+  const runStyledExcelExport = async ({ fileName, sheetName, headers, rows, headerFill }) => {
+    // ExcelJS se baja recién acá (ya no en cada carga de página).
+    await window.ljLib?.('exceljs');
+    if (!window.ExcelJS) {
+      await openIosSwal({ title: 'Excel no disponible', html: '<p>No se pudo cargar la librería de Excel. Revisá la conexión y probá de nuevo.</p>', icon: 'error', confirmButtonText: 'Entendido' });
+      return;
+    }
     const wb = new window.ExcelJS.Workbook();
     const ws = wb.addWorksheet(sheetName);
     ws.columns = headers.map((header) => ({ header, key: header, width: 24 }));
@@ -3327,6 +3343,8 @@
   };
 
   const openProductionQrPrintConfigurator = async (registro) => {
+    // jsPDF ya no se carga con la página: se empieza a bajar mientras el usuario configura la impresión.
+    window.ljLib?.warm('jspdf');
     const qrDataUrl = await getQrDataUrl(getProductionTraceUrl(registro));
     if (!qrDataUrl) {
       await openIosSwal({ title: 'QR no disponible', html: '<p>No pudimos generar el código QR para esta producción.</p>', icon: 'warning', confirmButtonText: 'Entendido' });
@@ -3454,6 +3472,11 @@
 
     const config = result.value || {};
     const sizeConfig = getQrPrintSizeConfig(config.sheet);
+    await window.ljLib?.('jspdf');
+    if (!window.jspdf?.jsPDF) {
+      await openIosSwal({ title: 'No se pudo generar', html: '<p>No se pudo cargar la librería PDF. Revisá la conexión y probá de nuevo.</p>', icon: 'error', confirmButtonText: 'Entendido' });
+      return;
+    }
     const canvases = Array.from({ length: Math.max(1, Number(config.sheetCount) || 1) }, () => buildProductionQrCanvas({ registro, qrImage, sizeConfig }));
     const pdf = buildPdfFromQrCanvases(canvases, sizeConfig);
     const safeName = `${normalizeLower(normalizeValue(registro?.id) || 'produccion').replace(/[^a-z0-9]+/g, '-') || 'produccion'}-qr-${sizeConfig.value}`;

@@ -215,6 +215,8 @@
   });
 
   const downloadFrozenInfoPdf = async () => {
+    // jsPDF se baja recién cuando hace falta (ya no en cada carga de página).
+    await window.ljLib?.('jspdf');
     if (!window.jspdf?.jsPDF) {
       openIosSwal({ title: 'No se pudo generar', html: '<p>No se pudo cargar la libreria PDF. Reintenta en unos segundos.</p>', icon: 'error', confirmButtonText: 'Entendido' });
       return;
@@ -1831,6 +1833,9 @@
     let sourceImage;
     let payload;
     try {
+      // html2canvas y jsPDF ya no se cargan con la página: se bajan acá, con el aviso de "Generando..." abierto.
+      // (El etiquetado frontal se dibuja con canvas propio y no necesita html2canvas.)
+      await Promise.all([window.ljLib?.('jspdf'), mode === 'front' ? null : window.ljLib?.('html2canvas')]);
       payload = getPrintPayload(recipe, mode);
       const cacheKey = mode === 'nutrition'
         ? `${normalizeValue(recipe?.id)}::${normalizeValue(recipe?.nutrition?.ai?.tableHtml)}`

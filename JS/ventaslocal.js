@@ -1402,8 +1402,12 @@
 
   // ---------- Excel ----------
   async function exportarExcel() {
-    if (!window.ExcelJS) return notify('error', 'Excel', 'No se pudo cargar la librería de Excel.');
-    const btn = $('vlExcel'); btn.loading = true;
+    const btn = $('vlExcel');
+    if (btn.loading) return;
+    btn.loading = true;
+    // ExcelJS se baja recién acá (ya no en cada carga de página).
+    await window.ljLib?.('exceljs');
+    if (!window.ExcelJS) { btn.loading = false; return notify('error', 'Excel', 'No se pudo cargar la librería de Excel.'); }
     try {
       const filas = [];
       for (let desde = 0; desde < 50000; desde += 1000) {
@@ -1581,6 +1585,7 @@
   const grupoGrab = (f) => (f.grabado_im5_at ? `${fmtDia(f.grabado_im5_at)}|${f.grabado_por || ''}` : 'im5');
   const nombreQuien = (q) => (!q ? '' : q === 'automático' ? 'automático' : String(q).split('@')[0]);
   async function excelGrabados() {
+    await window.ljLib?.('exceljs');
     if (!window.ExcelJS) return notify('error', 'Excel', 'No se pudo cargar la librería de Excel.');
     const filas = st.conc.grab || [];
     const wb = new window.ExcelJS.Workbook();

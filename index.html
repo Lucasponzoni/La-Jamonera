@@ -45,9 +45,13 @@
   <meta name="apple-mobile-web-app-title" content="La Jamonera">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <!-- Datos: la conexión con Supabase y la descarga del SDK arrancan junto con el HTML, no al final de los scripts.
+       La URL y el integrity del SDK tienen que coincidir con los de JS/data/config.js. -->
+  <link rel="preconnect" href="https://bpbsqhdxbfhdticbnnnm.supabase.co" crossorigin>
+  <link rel="preload" as="script" href="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.117.2/dist/umd/supabase.min.js" integrity="sha384-WgXwGL6fUsYJWNaKJgVbrJKGRQwc1vieh2oy4kw9nXqpNDz3tdSsqEYUgeHD/NuF" crossorigin="anonymous">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css" integrity="sha512-Evv84Mr4kqVGRNSgIGL/F/aIDqQb7xQ2vcrdIwxfjThSH8CSR7PBEakCr51Ck+w+/U6swU2Im1vVX0SVk9ABhg==" crossorigin="anonymous" referrerpolicy="no-referrer">
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr@4.6.13/dist/flatpickr.min.css" integrity="sha384-RkASv+6KfBMW9eknReJIJ6b3UnjKOKC5bOUaNgIY778NFbQ8MtWq9Lr/khUgqtTt" crossorigin="anonymous">
   <link rel="stylesheet" href="./vendor/shoelace/themes/light.css?v=202612232152">
   <link rel="stylesheet" href="./vendor/shoelace/themes/dark.css?v=202612232152">
   <link rel="stylesheet" href="./CSS/theme.css?v=202612232152">
@@ -87,6 +91,9 @@
   <link rel="stylesheet" href="./CSS/legacy/23-configuracion.css?v=202612232152">
   <link rel="stylesheet" href="./CSS/legacy/23-trazabilidad-v3.css?v=202612232152">
   <link rel="stylesheet" href="./CSS/panel.css?v=202612232152">
+  <!-- El gráfico del inicio usa ECharts: se adelanta la descarga (con prioridad baja, detrás de estilos y scripts propios)
+       y ya no frena al resto de los scripts: lo ejecuta JS/ui/lazy-libs.js cuando el panel lo pide. -->
+  <link rel="preload" as="script" href="./vendor/echarts/echarts.min.js?v=202612232152" fetchpriority="low" data-lj-lib="echarts">
 </head>
 <body>
   <main class="app-shell container-fluid px-0">
@@ -606,23 +613,19 @@
   </main>
 
   <script src="./JS/data/backend.js?v=202612232152" data-defer></script>
-  <script defer src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
-  <script defer src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
-  <script defer src="https://cdn.jsdelivr.net/npm/exceljs/dist/exceljs.min.js"></script>
-  <script defer src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
-  <script defer src="https://cdn.jsdelivr.net/npm/flatpickr/dist/l10n/es.js"></script>
-  <script defer src="https://cdn.jsdelivr.net/npm/pdfmake@0.2.10/build/pdfmake.min.js"></script>
-  <script defer src="https://cdn.jsdelivr.net/npm/pdfmake@0.2.10/build/vfs_fonts.js"></script>
-  <script defer src="https://cdn.jsdelivr.net/npm/html-to-pdfmake@2.5.21/browser.js"></script>
-  <script defer src="./vendor/echarts/echarts.min.js?v=202612232152"></script>
+  <!-- La capa de datos va primero: pide el SDK de Supabase y recupera la sesión mientras baja el resto. -->
+  <script defer src="./JS/data/config.js?v=202612232152"></script>
+  <script defer src="./JS/data/supabase-init.js?v=202612232152"></script>
+  <!-- ExcelJS, jsPDF, html2canvas, pdfmake y ECharts ya no se cargan acá: los pide JS/ui/lazy-libs.js cuando hacen falta. -->
+  <script defer src="./JS/ui/lazy-libs.js?v=202612232152"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/flatpickr@4.6.13/dist/flatpickr.min.js" integrity="sha384-5JqMv4L/Xa0hfvtF06qboNdhvuYXUku9ZrhZh3bSk8VXF0A/RuSLHpLsSV9Zqhl6" crossorigin="anonymous"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/flatpickr@4.6.13/dist/l10n/es.js" integrity="sha384-j/aEP2b+3OKmGqank2qCSosSrlrF9jpIpdgApXq2ryJYBpLSbEi63/PDdL+rKmcQ" crossorigin="anonymous"></script>
   <script defer src="./JS/image-guard.js?v=202612232152"></script>
   <script defer src="./JS/ui/forms.js?v=202612232152"></script>
   <script defer src="./JS/ui/theme.js?v=202612232152"></script>
   <script defer src="./JS/ui/modal.js?v=202612232152"></script>
   <script defer src="./JS/ui/lj-alert.js?v=202612232152"></script>
   <script defer src="./JS/ui/header.js?v=202612232152"></script>
-  <script defer src="./JS/data/config.js?v=202612232152"></script>
-  <script defer src="./JS/data/supabase-init.js?v=202612232152"></script>
   <script defer src="./JS/firebase-init.js?v=202612232152"></script>
   <script defer src="./JS/data/security.js?v=202612232152"></script>
   <script defer src="./JS/proxy-client.js?v=202612232152"></script>

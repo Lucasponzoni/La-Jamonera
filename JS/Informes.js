@@ -443,6 +443,8 @@
   };
 
   const buildReportPdfBlob = async (report, options = {}) => {
+    // pdfmake, sus fuentes y html-to-pdfmake (~2 MB) se bajan recién al pedir el PDF; el aviso "Procesando" ya está abierto.
+    await window.ljLib?.('pdfmake');
     if (!window.pdfMake || !window.htmlToPdfmake) {
       throw new Error('pdf_lib_unavailable');
     }
@@ -574,6 +576,8 @@
     if (!choice.isConfirmed && !choice.isDenied) {
       return;
     }
+    // «Descargar PDF»: pdfmake empieza a bajar mientras se contesta la pregunta siguiente.
+    if (choice.isDenied) window.ljLib?.warm('pdfmake');
 
     const attachmentsChoice = await openIosSwal({
       title: 'Imprimir período',
