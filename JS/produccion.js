@@ -957,6 +957,8 @@
       const hasEntries = Array.isArray(current.entries);
       if (!force && hasEntries && !current.__indexLite) return;
       try {
+        // Forzar = leer del servidor: sin esto la "relectura" podía salir de la caché de 45 s.
+        if (force) window.dbLaJamoneraRest.clearCache?.(`/inventario/items/${ingredientId}`);
         const detail = safeObject(await window.dbLaJamoneraRest.read(`/inventario/items/${ingredientId}`));
         if (Object.keys(detail).length) {
           state.inventario.items = safeObject(state.inventario.items);
@@ -1001,6 +1003,12 @@
       .filter(Boolean)))];
   const writeInventoryRecords = async (inventory, ids = []) => {
     const uniqueIds = [...new Set((Array.isArray(ids) ? ids : []).map(normalizeValue).filter(Boolean))];
+    // Una fila del índice (sin lotes) nunca se guarda como si fuera el registro completo: el servidor borraría
+    // todos los lotes del ingrediente. Pasaba cuando fallaba la lectura del detalle (sin red, 429, tiempo agotado).
+    const withoutDetail = uniqueIds.filter((ingredientId) => inventory?.items?.[ingredientId]?.__indexLite);
+    if (withoutDetail.length) {
+      throw new Error(`No se pudo leer el detalle de inventario de ${withoutDetail.length} ingrediente(s); no se guardó el inventario. Reintentá en unos segundos.`);
+    }
     for (const ingredientId of uniqueIds) {
       await window.dbLaJamoneraRest.write(`/inventario/items/${ingredientId}`, stripUndefinedDeep(safeObject(inventory?.items?.[ingredientId])));
     }
@@ -3080,6 +3088,8 @@
     const registros = deepClone(state.registros);
     const reg = registros[productionId];
     if (!reg) return;
+    // Con la fila del índice (detalle sin cargar) no se escribe: pisaría el registro completo con uno recortado.
+    if (reg.__indexLite || !isRegistroDetailHydrated(reg)) return;
     reg.exports = safeObject(reg.exports);
     reg.exports[type] = nowTs();
     reg.auditTrail = Array.isArray(reg.auditTrail) ? reg.auditTrail : [];
@@ -3166,6 +3176,8 @@
   const publishPublicTrace = async (registro = {}) => {
     const id = normalizeValue(registro?.id);
     if (!id) return;
+    // Una fila del índice no tiene lotes ni adjuntos: publicarla dejaba la trazabilidad pública (QR) recortada.
+    if (registro.__indexLite) return;
     await window.dbLaJamoneraRest.write(`${PUBLIC_TRACES_PATH}/${id}`, buildPublicTracePayload(registro));
   };
 
@@ -4155,7 +4167,8 @@
       && (normalizeValue(registro.packagingDate) !== packaging.packagingDate
         || Number(registro.agingDaysAtProduction || 0) !== Number(packaging.agingDays || 0)
         || normalizeValue(registro.packagingDelayTypeAtProduction) !== normalizeValue(packaging.type));
-    if (!needsPersist) return registro;
+    // Con la fila del índice (detalle sin cargar) no se guarda: se pisaría el registro completo.
+    if (!needsPersist || registro.__indexLite) return registro;
     const updated = {
       ...registro,
       packagingDate: packaging.packagingDate,
@@ -7759,6 +7772,28 @@
   const cancelProduction = async (registro) => {
     const productionId = normalizeValue(registro?.id);
     if (!productionId) return;
+    if (registro.__indexLite || !isRegistroDetailHydrated(registro)) {
+      // Llegó la fila del índice (falló la lectura del detalle): no trae los lotes usados, así que eliminarla
+      // borraba la producción SIN devolver el stock y avisaba «se restauró el stock». Se relee; si el servidor
+      // no responde, no se toca nada.
+      let exists = null;
+      try {
+        window.dbLaJamoneraRest.clearCache?.(`${REGISTROS_PATH}/${productionId}`);
+        exists = await window.dbLaJamoneraRest.read(`${REGISTROS_PATH}/${productionId}`);
+      } catch (error) {
+        await openIosSwal({ title: 'No se pudo cargar la producción', html: '<p>No se pudo leer el detalle de esta producción, así que no se eliminó nada. Revisá la conexión y probá de nuevo.</p>', icon: 'error', confirmButtonText: 'Entendido' });
+        return false;
+      }
+      if (exists && typeof exists === 'object' && Object.keys(exists).length) {
+        failedRegistroDetailIds.delete(productionId);
+        const full = await ensureRegistroDetail(productionId);
+        if (!full || full.__indexLite || !isRegistroDetailHydrated(full)) {
+          await openIosSwal({ title: 'No se pudo cargar la producción', html: '<p>No se pudo leer el detalle de esta producción, así que no se eliminó nada. Revisá la conexión y probá de nuevo.</p>', icon: 'error', confirmButtonText: 'Entendido' });
+          return false;
+        }
+        registro = full;
+      }
+    }
     await ensureRepartoRecordsLoaded();
     const linkedDispatch = getDispatchRecordsList().filter((row) => (Array.isArray(row?.products) ? row.products : []).some((product) => (Array.isArray(product?.allocations) ? product.allocations : []).some((allocation) => normalizeValue(allocation?.productionId) === productionId)));
     if (linkedDispatch.length) {
