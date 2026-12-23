@@ -7776,6 +7776,18 @@
 
   const saveEntry = async (event) => {
     event.preventDefault();
+    // Un guardado a la vez: Enter en un campo volvía a enviar el formulario mientras el anterior seguía subiendo
+    // adjuntos o escribiendo, y el ingreso quedaba duplicado.
+    if (state.savingEntry) return;
+    state.savingEntry = true;
+    try {
+      await runSaveEntry(event);
+    } finally {
+      state.savingEntry = false;
+    }
+  };
+
+  const runSaveEntry = async (event) => {
     const ingredientId = state.selectedIngredientId;
     if (!ingredientId) return;
 
@@ -7865,6 +7877,9 @@
     if (!isEditingEntry && !record.hasEntries && !weeklySheet.configured) {
       const configured = await openWeeklySheetConfig(ingredientId, { force: true });
       if (!configured) return;
+      // `record` es una copia tomada antes de abrir ese diálogo: sin esto, al guardar el ingreso se volvía a
+      // escribir la Planilla semanal con los valores por defecto (configured: false) y se perdía lo recién elegido.
+      record.weeklySheetConfig = getRecord(ingredientId).weeklySheetConfig;
     }
 
     if (!Number.isFinite(qty) || qty <= 0) {
