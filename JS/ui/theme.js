@@ -2,6 +2,7 @@
   const KEY = 'lj-theme';
   const root = document.documentElement;
   let uid = '';
+  let syncedUid = '';
   const read = () => { try { return localStorage.getItem(KEY) === 'dark' ? 'dark' : 'light'; } catch (_) { return 'light'; } };
   const apply = (mode) => {
     const dark = mode === 'dark' && !root.hasAttribute('data-lj-force-light');
@@ -21,13 +22,19 @@
     },
     toggle() { this.set(this.get() === 'dark' ? 'light' : 'dark'); },
     async syncFromUser(userId) {
-      uid = userId || '';
+      const next = userId || '';
+      // Supabase avisa el mismo usuario varias veces (sesión inicial, renovación del token, volver a la pestaña):
+      // la preferencia se lee una sola vez por usuario en vez de pedirla y redibujar todo en cada aviso.
+      if (next && next === uid && syncedUid === next) return;
+      uid = next;
       if (!uid || !db()) return;
+      syncedUid = uid;
       try {
         const snap = await db().ref(`/userPreferences/${uid}/theme`).once('value');
         const remote = snap.val();
-        if (remote === 'dark' || remote === 'light') this.set(remote, { persist: false });
-      } catch (_) {}
+        // Sólo se aplica si cambia algo: aplicar el mismo tema volvía a crear el gráfico del panel.
+        if ((remote === 'dark' || remote === 'light') && remote !== read()) this.set(remote, { persist: false });
+      } catch (_) { if (syncedUid === next) syncedUid = ''; }
     },
     mountToggle(container) {
       if (!container) return;
