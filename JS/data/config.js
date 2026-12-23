@@ -29,12 +29,42 @@
     const [pathPart] = src.slice(PUBLIC_PREFIX.length).split('?');
     return `${window.LJ_SUPABASE.url}/storage/v1/render/image/public/${pathPart}?width=${Math.round(px)}&resize=contain`;
   };
-  // Si la versión redimensionada falla, se vuelve a la original antes de que el sitio muestre el placeholder.
+  // Imágenes de Storage que fallan: cuando se piden muchas juntas Storage puede contestar 429
+  // («too_many_connections») y antes la foto quedaba rota hasta recargar. Ahora cada imagen se vuelve a pedir
+  // hasta 2 veces, con una espera que crece con la cantidad de reintentos pendientes (para no repetir la avalancha).
+  // Recién después una miniatura pasa a la imagen original y, si también falla, el sitio muestra su placeholder.
   const RENDER_PREFIX = `${window.LJ_SUPABASE.url}/storage/v1/render/image/public/`;
+  const STORAGE_PREFIX = `${window.LJ_SUPABASE.url}/storage/v1/`;
+  const IMG_RETRY_WAITS_MS = [900, 2600];
+  const IMG_GAVE_UP_MS = 120000;
+  const imgRetries = new WeakMap();
+  // Direcciones que ya agotaron los reintentos: por 2 minutos no se insiste (una foto borrada no se pide 3 veces
+  // en cada render de la lista).
+  const imgGaveUp = new Map();
+  let imgRetriesPending = 0;
   document.addEventListener('error', (event) => {
     const img = event.target;
-    if (!(img instanceof HTMLImageElement) || !img.src.startsWith(RENDER_PREFIX)) return;
+    if (!(img instanceof HTMLImageElement)) return;
+    const src = img.src;
+    if (!src.startsWith(STORAGE_PREFIX)) return;
+    let tries = imgRetries.get(img);
+    if (!tries || tries.src !== src) { tries = { src, n: 0 }; imgRetries.set(img, tries); }
+    const gaveUp = Date.now() - (imgGaveUp.get(src) || 0) < IMG_GAVE_UP_MS;
+    if (!gaveUp && tries.n < IMG_RETRY_WAITS_MS.length && navigator.onLine !== false) {
+      const wait = IMG_RETRY_WAITS_MS[tries.n] + Math.random() * (400 + imgRetriesPending * 120);
+      tries.n += 1;
+      imgRetriesPending += 1;
+      // El resto del sitio todavía no se entera del error: si el reintento también falla, vuelve a pasar por acá.
+      event.stopPropagation();
+      setTimeout(() => {
+        imgRetriesPending -= 1;
+        if (img.isConnected && img.src === src) img.src = src;
+      }, wait);
+      return;
+    }
+    if (!gaveUp) { if (imgGaveUp.size > 400) imgGaveUp.clear(); imgGaveUp.set(src, Date.now()); }
+    if (!src.startsWith(RENDER_PREFIX)) return;
     event.stopPropagation();
-    img.src = PUBLIC_PREFIX + img.src.slice(RENDER_PREFIX.length).split('?')[0];
+    img.src = PUBLIC_PREFIX + src.slice(RENDER_PREFIX.length).split('?')[0];
   }, true);
 })();
