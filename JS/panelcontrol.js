@@ -1094,6 +1094,8 @@ const printReport = async (report) => {
 
     if (!top.length) {
       disposeChart();
+      // Sin esto, cambiar el tipo de gráfico o el tema volvía a dibujar los datos del rango anterior.
+      chartState.lastTop = null;
       nodes.produccion.innerHTML = '<div class="panel-empty">No hay produccion en el rango seleccionado.</div>';
       return;
     }
@@ -1160,8 +1162,11 @@ const printReport = async (report) => {
     try {
       const user = await window.laJamoneraReady;
       if (!state.userName) state.userName = normalize(user?.displayName);
+      // La colección completa se pide sólo si el índice NO existe. Si la lectura del índice falló (sin red, 429,
+      // tiempo agotado) ya no se cae a la colección entera: /inventario pesa decenas de MB y pedirlo justo cuando
+      // el servidor está saturado empeoraba todo. El error sube y el panel avisa (o conserva lo que mostraba).
       const readPreferred = async (primaryPath, fallbackPath, fallback = {}) => {
-        const primary = await window.dbLaJamoneraRest.read(primaryPath).catch(() => null);
+        const primary = await window.dbLaJamoneraRest.read(primaryPath);
         if (primary != null) return primary;
         return window.dbLaJamoneraRest.read(fallbackPath).catch(() => fallback);
       };
@@ -1171,7 +1176,8 @@ const printReport = async (report) => {
         readPreferred('/recetas_index/items', '/recetas', {}),
         readPreferred('/reparto_index', '/Reparto', {}),
         readPreferred('/produccion_index/registros', '/produccion/registros', {}),
-        window.dbLaJamoneraRest.read('/informes/users')
+        // Sólo aporta nombres y fotos: si falla, el panel se muestra igual.
+        window.dbLaJamoneraRest.read('/informes/users').catch(() => null)
       ]);
       applyData({ reportsTree, inventario, recetas, reparto, registros, informesUsers });
       renderAll();
@@ -1186,16 +1192,30 @@ const printReport = async (report) => {
         } catch (error) {
         }
       }
-    } catch {
-      const fallback = '<div class="panel-empty">No se pudieron cargar los datos del panel.</div>';
-      [nodes.informe, nodes.resumen, nodes.pendientes, nodes.produccion].forEach((n) => { if (n) n.innerHTML = fallback; });
+    } catch (error) {
+      console.warn('[Panel] no se pudieron cargar los datos', error);
+      // Si falló una actualización en segundo plano, se conserva lo que ya estaba en pantalla.
+      if (state.initialized) return;
+      disposeChart();
+      chartState.lastTop = null;
+      const retry = '<sl-button size="small" variant="default" type="button" data-panel-retry>Reintentar</sl-button>';
+      [nodes.informe, nodes.resumen, nodes.pendientes, nodes.produccion].forEach((n, i) => {
+        if (n) n.innerHTML = `<div class="panel-empty">No se pudieron cargar los datos del panel.${i === 0 ? retry : ''}</div>`;
+      });
     }
   };
+  document.addEventListener('click', (event) => {
+    if (!event.target.closest?.('[data-panel-retry]')) return;
+    window.dbLaJamoneraRest?.clearCache?.();
+    loadOnce();
+  });
 
   const attachRealtimeListeners = () => {
     const db = window.dbLaJamonera;
     if (!db?.ref) return;
-    const paths = ['/informes_index', '/inventario_index', '/recetas_index', '/reparto_index', '/produccion_index/registros', '/informes/users'];
+    // Las mismas rutas que lee loadOnce: así el primer aviso de cada una sale de la caché (no vuelve a bajar nada).
+    // '/informes/users' no se publica por Realtime: escucharla sólo repetía la lectura.
+    const paths = ['/informes_index', '/inventario_index', '/recetas_index/items', '/reparto_index', '/produccion_index/registros'];
     const seenInitialEvent = new Set();
     let refreshTimer = null;
     const scheduleRefresh = () => {
