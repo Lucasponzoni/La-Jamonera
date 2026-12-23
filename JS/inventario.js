@@ -1121,6 +1121,10 @@
   };
 
   const persistInventario = async (options = {}) => {
+    if (state.loadFailed) {
+      // Con el inventario sin cargar, guardar reemplazaría la configuración real (proveedores, adobos, desposte) por vacíos.
+      throw new Error('El inventario no se pudo cargar. Cerrá y volvé a abrir Inventario antes de guardar.');
+    }
     normalizeProvidersConfig();
     await window.laJamoneraReady;
     // Sólo config (umbrales globales, proveedores): no se tocan los registros.
@@ -1234,6 +1238,12 @@
     }
     let ing = {};
     let inv = {};
+    let invFailed = false;
+    const previousFlags = {
+      fromIndex: state.inventoryLoadedFromIndex,
+      full: state.fullInventoryLoaded,
+      detail: state.inventoryDetailLoaded
+    };
 
     try {
       ing = await window.laJamoneraIngredientesAPI?.getIngredientesSnapshot?.() || {};
@@ -1257,6 +1267,7 @@
       state.inventoryDetailLoaded = state.fullInventoryLoaded ? { __all: true } : {};
     } catch (error) {
       console.error('[Inventario] No se pudo leer /inventario desde Firebase.', error);
+      invFailed = true;
       inv = {};
       state.inventoryLoadedFromIndex = false;
       state.fullInventoryLoaded = false;
@@ -1265,6 +1276,20 @@
     state.ingredientes = safeObject(ing?.items);
     state.familias = safeObject(ing?.familias);
     state.measures = Array.isArray(ing?.measures) ? ing.measures : [];
+    if (invFailed && state.inventoryLoadedOnce) {
+      // Falló un refresco: se conserva el inventario que ya estaba cargado. Antes quedaba en memoria un inventario
+      // vacío (sin proveedores, sin lotes) y el guardado siguiente pisaba la configuración real con esos vacíos.
+      state.inventoryLoadedFromIndex = previousFlags.fromIndex;
+      state.fullInventoryLoaded = previousFlags.full;
+      state.inventoryDetailLoaded = previousFlags.detail;
+      Object.values(state.ingredientes).forEach((ingredient) => normalizeInventoryRecordForIngredient(ingredient));
+      rebuildInventarioIndexes();
+      return;
+    }
+    // Primera carga fallida: se marca para avisar con «Reintentar» y para que nada se guarde encima.
+    state.loadFailed = invFailed;
+    if (invFailed) state.inventoryDetailLoaded = {};
+    else state.inventoryLoadedOnce = true;
     state.inventario = {
       config: {
         globalLowThresholdKg: Number(inv?.config?.globalLowThresholdKg) >= 0 ? Number(inv.config.globalLowThresholdKg) : DEFAULT_LOW_THRESHOLD,
@@ -9407,11 +9432,38 @@
     renderInventoryExpiryAlert();
   };
 
+  // Falla de carga: se avisa y se ofrece reintentar (antes se mostraba todo el inventario en cero, sin aviso).
+  const showLoadError = (failed) => {
+    const text = nodes.empty?.querySelector('.ingredientes-empty-text');
+    const createBtn = nodes.empty?.querySelector('#inventarioCreateIngredientBtn');
+    let retryBtn = nodes.empty?.querySelector('[data-inventario-retry]');
+    if (!text) return;
+    if (!text.dataset.defaultText) text.dataset.defaultText = text.textContent;
+    if (failed && !retryBtn) {
+      retryBtn = document.createElement('sl-button');
+      retryBtn.setAttribute('variant', 'default');
+      retryBtn.setAttribute('type', 'button');
+      retryBtn.setAttribute('data-inventario-retry', '');
+      retryBtn.textContent = 'Reintentar';
+      retryBtn.addEventListener('click', () => {
+        window.dbLaJamoneraRest?.clearCache?.('/inventario_index');
+        loadInventario();
+      });
+      nodes.empty.appendChild(retryBtn);
+    }
+    text.textContent = failed ? 'No se pudo cargar el inventario. Revisá la conexión y reintentá.' : text.dataset.defaultText;
+    createBtn?.classList.toggle('d-none', Boolean(failed));
+    retryBtn?.classList.toggle('d-none', !failed);
+    if (failed) setStateView('empty');
+  };
+
   const loadInventario = async () => {
     setStateView('loading');
     syncIaSwitch();
     try {
       await loadData();
+      showLoadError(state.loadFailed);
+      if (state.loadFailed) return;
       if (!Object.keys(state.ingredientes).length) {
         renderProviderRneAlert();
         setStateView('empty');
