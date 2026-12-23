@@ -820,7 +820,7 @@
   };
 
   const ingredientAvatar = (item) => item?.imageUrl
-    ? `<div class="ingrediente-avatar"><span class="thumb-loading"><sl-spinner class="meta-spinner-login" aria-label="Cargando"></sl-spinner></span><img class="thumb-image js-inventario-thumb" src="${(window.ljThumb || String)(item.imageUrl)}" alt="${capitalize(item.name)}"></div>`
+    ? `<div class="ingrediente-avatar"><span class="thumb-loading"><sl-spinner class="meta-spinner-login" aria-label="Cargando"></sl-spinner></span><img class="thumb-image js-inventario-thumb" src="${escapeHtml((window.ljThumb || String)(item.imageUrl))}" alt="${escapeHtml(capitalize(item.name))}" loading="lazy" decoding="async"></div>`
     : '<div class="ingrediente-avatar ingrediente-avatar-placeholder"><i class="fa-solid fa-carrot"></i></div>';
 
   const uploadImageToStorage = async (file, folder) => {
@@ -1599,11 +1599,11 @@
         <sl-radio value="exclude">Excluir algunos productos</sl-radio>
       </sl-radio-group>
       <div id="printProductsScope" class="notify-specific-users-list d-none">
-        <div class="step-block"><strong>Familias</strong>${Object.values(state.familias).map((family) => `<sl-checkbox class="inventario-check-row inventario-selector-row" data-print-family value="${family.id}">${family.imageUrl ? `<span class="inventario-print-photo-wrap"><span class="thumb-loading"><sl-spinner class="meta-spinner" aria-label="Cargando"></sl-spinner></span><img class="thumb-image js-inventario-thumb inventario-print-photo" src="${family.imageUrl}" alt="${escapeHtml(capitalize(family.name))}"></span>` : ''}<span>${escapeHtml(capitalize(family.name))}</span></sl-checkbox>`).join('')}</div>
+        <div class="step-block"><strong>Familias</strong>${Object.values(state.familias).map((family) => `<sl-checkbox class="inventario-check-row inventario-selector-row" data-print-family value="${escapeHtml(family.id)}">${family.imageUrl ? `<span class="inventario-print-photo-wrap"><span class="thumb-loading"><sl-spinner class="meta-spinner" aria-label="Cargando"></sl-spinner></span><img class="thumb-image js-inventario-thumb inventario-print-photo" src="${escapeHtml((window.ljThumb || String)(family.imageUrl))}" alt="${escapeHtml(capitalize(family.name))}" loading="lazy" decoding="async"></span>` : ''}<span>${escapeHtml(capitalize(family.name))}</span></sl-checkbox>`).join('')}</div>
         <div class="step-block"><strong>Productos</strong>${Object.values(state.ingredientes).map((item) => {
           const perishable = resolveIngredientPerishableFlag(item.id);
           const disabledByType = typeof options.targetPerishable === 'boolean' ? perishable !== options.targetPerishable : false;
-          return `<sl-checkbox class="inventario-check-row inventario-selector-row ${disabledByType ? 'is-disabled-by-perishable' : ''}" style="${disabledByType ? 'opacity:.55;text-decoration:line-through;' : ''}" data-print-product data-family-id="${item.familyId || ''}" value="${item.id}" ${disabledByType ? 'disabled' : ''}>${item.imageUrl ? `<span class="inventario-print-photo-wrap"><span class="thumb-loading"><sl-spinner class="meta-spinner" aria-label="Cargando"></sl-spinner></span><img class="thumb-image js-inventario-thumb inventario-print-photo" src="${item.imageUrl}" alt="${escapeHtml(capitalize(item.name))}"></span>` : ''}<span>${escapeHtml(capitalize(item.name))}${disabledByType ? ` <small>(${options.targetPerishable ? 'No perecedero' : 'Perecedero'})</small>` : ''}</span></sl-checkbox>`;
+          return `<sl-checkbox class="inventario-check-row inventario-selector-row ${disabledByType ? 'is-disabled-by-perishable' : ''}" style="${disabledByType ? 'opacity:.55;text-decoration:line-through;' : ''}" data-print-product data-family-id="${escapeHtml(item.familyId || '')}" value="${escapeHtml(item.id)}" ${disabledByType ? 'disabled' : ''}>${item.imageUrl ? `<span class="inventario-print-photo-wrap"><span class="thumb-loading"><sl-spinner class="meta-spinner" aria-label="Cargando"></sl-spinner></span><img class="thumb-image js-inventario-thumb inventario-print-photo" src="${escapeHtml((window.ljThumb || String)(item.imageUrl))}" alt="${escapeHtml(capitalize(item.name))}" loading="lazy" decoding="async"></span>` : ''}<span>${escapeHtml(capitalize(item.name))}${disabledByType ? ` <small>(${options.targetPerishable ? 'No perecedero' : 'Perecedero'})</small>` : ''}</span></sl-checkbox>`;
         }).join('')}</div>
       </div>
     </div>`,
@@ -3534,7 +3534,7 @@
           : `<sl-checkbox class="inventario-check-row" data-weekly-egreso="${escapeHtml(ingredient.id)}" ${cfg.egresoEnabled ? 'checked' : ''}><i class="fa-solid fa-robot"></i> Habilitado para autoegreso</sl-checkbox>`;
       return `<article class="inventario-weekly-row ${perishableClass}" data-weekly-row="${escapeHtml(ingredient.id)}" data-weekly-name="${escapeHtml(normalizeLower(ingredient.name))}">
         <div class="inventario-weekly-product-head">
-          <span class="inventario-print-photo-wrap inventario-weekly-thumb-wrap">${ingredient.imageUrl ? `<span class="thumb-loading"><sl-spinner class="meta-spinner" aria-label="Cargando"></sl-spinner></span><img class="thumb-image js-inventario-thumb" src="${escapeHtml(ingredient.imageUrl)}" alt="${escapeHtml(capitalize(ingredient.name))}">` : '<i class="fa-solid fa-drumstick-bite"></i>'}</span>
+          <span class="inventario-print-photo-wrap inventario-weekly-thumb-wrap">${ingredient.imageUrl ? `<span class="thumb-loading"><sl-spinner class="meta-spinner" aria-label="Cargando"></sl-spinner></span><img class="thumb-image js-inventario-thumb" src="${escapeHtml((window.ljThumb || String)(ingredient.imageUrl))}" alt="${escapeHtml(capitalize(ingredient.name))}" loading="lazy" decoding="async">` : '<i class="fa-solid fa-drumstick-bite"></i>'}</span>
           <div>
             <h6>${escapeHtml(capitalize(ingredient.name))}</h6>
             <p>${escapeHtml(sentenceCase(ingredient.description || 'Sin descripción'))}</p>
