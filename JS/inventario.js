@@ -8215,9 +8215,12 @@
       // Certificado sanitario / PT adjunto (sólo carne con PT): los nuevos se suben acá, los guardados se conservan.
       const ptFileUrls = lotModoValue === 'pt' ? [...(Array.isArray(state.editorDraft.ptExistingUrls) ? state.editorDraft.ptExistingUrls : [])] : [];
       if (lotModoValue === 'pt') {
-        for (const file of (Array.isArray(state.editorDraft.ptFiles) ? state.editorDraft.ptFiles : [])) {
+        for (const file of [...(Array.isArray(state.editorDraft.ptFiles) ? state.editorDraft.ptFiles : [])]) {
           const url = await uploadImageToStorage(file, 'inventario/pt');
           if (url) ptFileUrls.push(url);
+          // Ya subido: pasa a «guardados» del borrador, así reintentar tras un error no lo vuelve a subir.
+          state.editorDraft.ptExistingUrls = [...ptFileUrls];
+          state.editorDraft.ptFiles = (state.editorDraft.ptFiles || []).filter((item) => item !== file);
         }
       }
 
