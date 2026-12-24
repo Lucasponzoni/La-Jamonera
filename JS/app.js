@@ -53,8 +53,11 @@
     yearNode.textContent = new Date().getFullYear();
   }
 
+  // El contador muestra horas y minutos: alcanza con refrescarlo cada 15 s (antes leía y parseaba la sesión cada
+  // segundo, también con la pestaña en segundo plano) y al volver a la pestaña.
   updateSessionCountdown();
-  setInterval(updateSessionCountdown, 1000);
+  setInterval(() => { if (!document.hidden) updateSessionCountdown(); }, 15000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) updateSessionCountdown(); });
 
   setHomeActionsDisabled(true);
   Promise.resolve(window.laJamoneraReady)
