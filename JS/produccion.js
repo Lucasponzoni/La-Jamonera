@@ -8705,7 +8705,7 @@
     updateProduccionListScrollHint();
     if (state.draftsTick) clearInterval(state.draftsTick);
     state.draftsTick = setInterval(async () => {
-      if (state.view !== 'list' || state.historyMode || state.activeRecipeId) return;
+      if (state.view !== 'list' || state.historyMode || state.activeRecipeId || state.draftsCleanupRunning) return;
       const ownDrafts = Object.values(safeObject(state.drafts)).filter((item) => item.ownerSessionId === sessionId && item.status === 'active' && item.recipeId);
       let hasExpiredDraft = false;
       ownDrafts.forEach((draft) => {
@@ -8717,9 +8717,9 @@
         if (expiryNode) expiryNode.textContent = draftCountdown ? `Borrador vence en: ${draftCountdown}` : 'Borrador vencido.';
         if (!draftCountdown) hasExpiredDraft = true;
       });
-      Object.keys(state.recetas || {}).forEach((recipeId) => {
-        const timerNode = nodes.list.querySelector(`[data-draft-lock-time="${recipeId}"]`);
-        if (!timerNode) return;
+      // Sólo las recetas que muestran un bloqueo (antes se buscaba cada receta en el DOM una vez por segundo).
+      nodes.list.querySelectorAll('[data-draft-lock-time]').forEach((timerNode) => {
+        const recipeId = timerNode.dataset.draftLockTime;
         const lock = getRecipeDraftLockInfo(recipeId);
         if (!lock?.blockedKg || lock.remainingMs <= 0) {
           const lockLine = timerNode.closest('[data-draft-lock-line]');
@@ -8729,11 +8729,19 @@
         timerNode.textContent = formatCountdown(lock.remainingMs);
       });
       if (hasExpiredDraft) {
-        await cleanupExpiredDrafts();
-        recomputeAnalysis();
-        const activeDraftNodes = nodes.list.querySelectorAll('[data-draft-expiry-timer]');
-        if (activeDraftNodes.length) {
-          renderList();
+        // Una limpieza a la vez: el intervalo es de 1 s y la limpieza lee y escribe en la base.
+        state.draftsCleanupRunning = true;
+        try {
+          await cleanupExpiredDrafts();
+          recomputeAnalysis();
+          const activeDraftNodes = nodes.list.querySelectorAll('[data-draft-expiry-timer]');
+          if (activeDraftNodes.length && state.view === 'list' && !state.activeRecipeId) {
+            renderList();
+          }
+        } catch (error) {
+          console.warn('[Producción] No se pudieron limpiar los borradores vencidos.', error);
+        } finally {
+          state.draftsCleanupRunning = false;
         }
       }
     }, 1000);
@@ -10627,9 +10635,12 @@
     LJModal.open(inventarioModal);
   };
   // sl-input cubre tipeo y el botón de borrar (clearable).
+  // Con una pausa corta: antes cada letra redibujaba la lista y la ficha completas.
+  let listSearchTimer = null;
   nodes.search.addEventListener('sl-input', (event) => {
     state.search = event.target.value;
-    renderList();
+    clearTimeout(listSearchTimer);
+    listSearchTimer = setTimeout(() => { if (state.view === 'list') renderList(); }, 150);
   });
 
   // Alterna entre vista compacta (filas de una línea, ordenadas por más
