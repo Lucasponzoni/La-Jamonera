@@ -137,8 +137,10 @@ export async function cruzar({ desde, hasta, bajarMP = true, log = console } = {
   // Los que IM5 nombra y la búsqueda no trajo (p. ej. cobros del Point): se piden por id, de a 4. Los que MP no
   // conoce (cupón mal tipeado) quedan guardados como «no_encontrado» para no preguntar en cada corrida.
   const faltan = pedidos.filter((id) => !mpPorId.has(id)).slice(0, 600);
-  if (faltan.length) {
-    const cred = await leerCred();
+  // Sin token de MP (re-cruce desde «Vincular»/«Deshacer», que no baja MP) se cruza con lo que ya está en caché.
+  const credFaltan = faltan.length ? await leerCred().catch(() => null) : null;
+  if (faltan.length && credFaltan?.access_token) {
+    const cred = credFaltan;
     const nuevas = [];
     for (const tanda of chunks(faltan, 4)) {
       const res = await Promise.allSettled(tanda.map(async (id) => {
@@ -392,7 +394,7 @@ export async function candidatos({ clave } = {}) {
   const d0 = new Date(t - 2 * 86400e3).toISOString(); const d1 = new Date(t + 2 * 86400e3).toISOString();
   if (fila.clave.startsWith('im5:')) {
     const usados = new Set((await selTodo(() => admin.from('conciliacion_mp').select('mp_pago_id').not('mp_pago_id', 'is', null).like('clave', 'im5:%').gte('fecha', fila.fecha.slice(0, 8) + '01').order('clave'))).map((r) => r.mp_pago_id));
-    const mps = await sel(admin.from('im5_mp_pagos').select('id_pago,estado,monto,neto,aprobado_at,acreditacion_at,origen').gte('aprobado_at', d0).lte('aprobado_at', d1).eq('estado', 'approved').limit(2000));
+    const mps = await selTodo(() => admin.from('im5_mp_pagos').select('id_pago,estado,monto,neto,aprobado_at,acreditacion_at,origen').gte('aprobado_at', d0).lte('aprobado_at', d1).eq('estado', 'approved').order('id_pago'));
     const cup = digitos(fila.cupon);
     const lista = mps.filter((m) => m.id_pago !== fila.mp_pago_id || fila.estado !== 'conciliado').map((m) => ({
       tipo: 'mp', id: m.id_pago, monto: m.monto, neto: m.neto, fecha_hora: m.aprobado_at, liberacion: m.acreditacion_at, origen: m.origen, usado: usados.has(m.id_pago) && m.id_pago !== fila.mp_pago_id,
