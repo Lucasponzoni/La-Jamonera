@@ -516,14 +516,18 @@
       now.getMilliseconds()
     ).getTime();
   };
+  // Un solo formateador: crear un Intl.DateTimeFormat por llamada es caro y esto corre por cada lote y cada
+  // producción al ordenar listas.
+  let argentinaDateFormatter = null;
   const getArgentinaIsoDate = (dateObj) => {
     if (!(dateObj instanceof Date) || Number.isNaN(dateObj.getTime())) return '';
-    const parts = new Intl.DateTimeFormat('en-CA', {
+    argentinaDateFormatter = argentinaDateFormatter || new Intl.DateTimeFormat('en-CA', {
       timeZone: 'America/Argentina/Buenos_Aires',
       year: 'numeric',
       month: '2-digit',
       day: '2-digit'
-    }).formatToParts(dateObj);
+    });
+    const parts = argentinaDateFormatter.formatToParts(dateObj);
     const map = Object.fromEntries(parts.map((part) => [part.type, part.value]));
     return `${map.year}-${map.month}-${map.day}`;
   };
@@ -1528,7 +1532,11 @@
       maxPercent: normalizeValue(item?.maxPercent)
     }))
     .filter((item) => item.ingredientId && normalizeLower(item.ingredientName));
+  // Un sustituto repetido (o el mismo ingrediente como sustituto de sí mismo) contaba dos veces su stock: inflaba el
+  // máximo producible y el plan podía tomar dos veces el mismo lote.
   const getRequirementRelatedOptions = (row, neededPerKg, unit, productionDateIso) => normalizeRelatedIngredients(row?.relatedIngredients)
+    .filter((item, index, list) => item.ingredientId !== normalizeValue(row?.ingredientId)
+      && list.findIndex((other) => other.ingredientId === item.ingredientId) === index)
     .map((item) => {
       const ingredient = state.ingredientes[item.ingredientId];
       const availability = getInventoryAvailability(item.ingredientId, unit, productionDateIso);
@@ -1580,6 +1588,9 @@
     const lots = [];
     let pending = Number(remaining || 0);
     if (pending <= 0 || !entries.length) return { lots, remaining: 0 };
+    // «Próximo a vencer» = vence dentro de 2 días de la fecha de producción. Antes se calculaba con
+    // new Date('AAAA-MM-DD') (medianoche UTC = 21 h del día anterior en Argentina) y la ventana era de 1 día.
+    const soonLimitIso = addDaysToIso(productionDateIso, 2);
     const availableGroup = entries.map((entry) => {
       const entryUnit = normalizeLower(entry.unit || requirement.unit);
       // En lote antiguo usamos la cantidad ORIGINAL e ignoramos reservas vigentes:
@@ -1591,7 +1602,7 @@
       const expiryIso = isEntryNoPerecedero(entry) ? '' : normalizeValue(entry.expiryDate);
       const futureForDate = isEntryFutureForProductionDate(entry, productionDateIso);
       const status = futureForDate ? 'future' : (!expiryIso || expiryIso >= productionDateIso ? 'ok' : 'expired');
-      const isSoon = status === 'ok' && expiryIso && expiryIso >= productionDateIso && expiryIso <= toIsoDate(new Date(productionDateIso).getTime() + 2 * 86400000);
+      const isSoon = status === 'ok' && expiryIso && expiryIso >= productionDateIso && expiryIso <= soonLimitIso;
       const availableInReqUnit = fromBase(toBase(available, entryUnit), requirement.unit);
       return { entry, entryUnit, available, availableInReqUnit, expiryIso, status, isSoon };
     }).filter((item) => item.availableInReqUnit > 0.0001);
@@ -2099,6 +2110,7 @@
         }, 0);
       };
 
+      const soonLimitIso = addDaysToIso(productionDateIso, 2);
       const allocatePooled = (sources, poolNeed) => {
         const substituteNeed = poolNeed;
         const substituteGroups = [];
@@ -2154,7 +2166,7 @@
             const expiryIso = isEntryNoPerecedero(entry) ? '' : normalizeValue(entry.expiryDate);
             const futureForDate = isEntryFutureForProductionDate(entry, productionDateIso);
             const status = futureForDate ? 'future' : (!expiryIso || expiryIso >= productionDateIso ? 'ok' : 'expired');
-            const isSoon = status === 'ok' && expiryIso && expiryIso >= productionDateIso && expiryIso <= toIsoDate(new Date(productionDateIso).getTime() + 2 * 86400000);
+            const isSoon = status === 'ok' && expiryIso && expiryIso >= productionDateIso && expiryIso <= soonLimitIso;
             const availableInReqUnit = fromBase(toBase(available, entryUnit), requirement.unit);
             if (isSoon) warnings.push(`${related.ingredientName}: lote próximo a vencer (${expiryIso}).`);
             return { entry, related, entryUnit, available, availableInReqUnit, expiryIso, status, isSoon, takeQty: 0 };
