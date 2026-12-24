@@ -14,6 +14,9 @@
     info: 'fa-circle-info'
   };
 
+  // Título y mensaje son texto (nombres de personas, respuestas del servidor): se escapan antes de insertarlos.
+  const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
   const show = ({ title = 'Notificación', message = '', type = 'info', duration = 4200 } = {}) => {
     const alert = document.createElement('sl-alert');
     alert.className = `lj-notify type-${type}`;
@@ -22,8 +25,8 @@
     alert.duration = Math.max(1800, Number(duration) || 4200);
     alert.innerHTML = `
       <i slot="icon" class="fa-solid ${ICON_BY_TYPE[type] || ICON_BY_TYPE.info}"></i>
-      <strong class="lj-notify-title">${String(title || '')}</strong>
-      ${message ? `<span class="lj-notify-text">${String(message)}</span>` : ''}
+      <strong class="lj-notify-title">${escapeHtml(title || '')}</strong>
+      ${message ? `<span class="lj-notify-text">${escapeHtml(message)}</span>` : ''}
     `;
     document.body.appendChild(alert);
     customElements.whenDefined('sl-alert')
