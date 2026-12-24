@@ -2283,6 +2283,9 @@ REGLAS:
 
     try {
       const path = getReportPath(report);
+      // Base recién leída: conserva comentarios que se hayan agregado mientras se editaba y nunca guarda encima la
+      // versión liviana del índice.
+      const fresh = await readFreshReport(report);
       const uploadedMap = new Map();
       for (const item of localUploads) {
         const folder = getFileCategory(item.file) === 'image' ? 'images' : 'docs';
@@ -2304,7 +2307,7 @@ REGLAS:
       });
 
       const updatedAt = Date.now();
-      const updated = { ...report, html: answer.value.html, importance: normalizeImportance(answer.value.importance, 50), attachments: finalAttachments, updatedAt };
+      const updated = { ...fresh, html: answer.value.html, importance: normalizeImportance(answer.value.importance, 50), attachments: finalAttachments, updatedAt };
       await window.dbLaJamoneraRest.write(path, updated);
       await window.dbLaJamoneraRest.write(`/informes_index/${report.year}/${report.month}/${report.day}/${report.id}`, {
         id: report.id,
@@ -2398,6 +2401,21 @@ REGLAS:
     return true;
   };
 
+  // Lee el informe completo recién salido de la base (sin caché) justo antes de guardarle comentarios o cambios.
+  // Antes se guardaba el registro ENTERO armado con lo que había en pantalla: un comentario que otra persona había
+  // dejado mientras tanto se borraba, y si el detalle no había llegado a cargar se pisaba el informe con la versión
+  // liviana del índice (sin contenido ni comentarios).
+  const readFreshReport = async (report) => {
+    const path = getReportPath(report);
+    window.dbLaJamoneraRest.clearCache?.(path);
+    const latest = await window.dbLaJamoneraRest.read(path);
+    if (!latest || typeof latest !== 'object' || !normalizeValue(latest.html)) {
+      throw new Error('No se pudo leer el informe completo. Revisá la conexión y volvé a intentar.');
+    }
+    const { __indexLite, ...clean } = { ...report, ...latest };
+    return { ...clean, id: latest.id || report.id, year: report.year, month: report.month, day: report.day };
+  };
+
   const persistReportFromViewer = async (report, partial = {}, options = {}) => {
     const path = getReportPath(report);
     const updatedAt = Date.now();
@@ -2453,15 +2471,27 @@ REGLAS:
 
     if (!response.isConfirmed) return false;
 
-    target.text = response.value.text;
-    target.updatedAt = Date.now();
-
-    const commentsObject = comments.reduce((acc, item) => {
-      acc[item.id] = item;
-      return acc;
-    }, {});
-
-    await persistReportFromViewer(report, { comments: commentsObject }, { reloadBoard: false });
+    try {
+      // Se edita sobre la versión recién leída: así no se pierden comentarios nuevos de otras personas.
+      const fresh = await readFreshReport(report);
+      const freshComments = sortComments(getCommentList(fresh));
+      const freshTarget = findCommentById(freshComments, commentId);
+      if (!freshTarget) {
+        await openIosSwal({ title: 'Comentario no encontrado', html: '<p>El comentario ya no existe (puede que lo hayan borrado).</p>', icon: 'error', confirmButtonText: 'Entendido' });
+        return false;
+      }
+      freshTarget.text = response.value.text;
+      freshTarget.updatedAt = Date.now();
+      const commentsObject = freshComments.reduce((acc, item) => {
+        acc[item.id] = item;
+        return acc;
+      }, {});
+      await persistReportFromViewer(fresh, { comments: commentsObject }, { reloadBoard: false });
+    } catch (error) {
+      console.error('[Informes] No se pudo editar el comentario.', error);
+      await openIosSwal({ title: 'No se pudo guardar', html: `<p>${escapeHtml(error?.message || 'Revisá la conexión y volvé a intentar.')}</p>`, icon: 'error', confirmButtonText: 'Entendido' });
+      return false;
+    }
     return true;
   };
 
@@ -2487,13 +2517,19 @@ REGLAS:
 
     if (!confirmation.isConfirmed) return false;
 
-    const cleaned = removeCommentById(comments, commentId);
-    const commentsObject = cleaned.reduce((acc, item) => {
-      acc[item.id] = item;
-      return acc;
-    }, {});
-
-    await persistReportFromViewer(report, { comments: commentsObject }, { reloadBoard: false });
+    try {
+      const fresh = await readFreshReport(report);
+      const cleaned = removeCommentById(sortComments(getCommentList(fresh)), commentId);
+      const commentsObject = cleaned.reduce((acc, item) => {
+        acc[item.id] = item;
+        return acc;
+      }, {});
+      await persistReportFromViewer(fresh, { comments: commentsObject }, { reloadBoard: false });
+    } catch (error) {
+      console.error('[Informes] No se pudo eliminar el comentario.', error);
+      await openIosSwal({ title: 'No se pudo eliminar', html: `<p>${escapeHtml(error?.message || 'Revisá la conexión y volvé a intentar.')}</p>`, icon: 'error', confirmButtonText: 'Entendido' });
+      return false;
+    }
     return true;
   };
 
@@ -2589,7 +2625,11 @@ REGLAS:
     }
 
     const author = state.users[userId];
-    const comments = sortComments(getCommentList(sourceReport));
+    // Los comentarios se agregan sobre la versión recién leída (copia propia): no se pisan comentarios de otras
+    // personas y, si el guardado falla, la pantalla no queda con una respuesta «fantasma» que al reintentar se
+    // guardaba dos veces.
+    const freshReport = await readFreshReport(sourceReport);
+    const comments = sortComments(getCommentList(freshReport));
     const commentId = makeId('cmt');
     const newComment = {
       id: commentId,
@@ -2619,10 +2659,8 @@ REGLAS:
       return acc;
     }, {});
 
-    await persistReportFromViewer(sourceReport, {
-      comments: commentsObject,
-      importance: sourceReport.importance,
-      attachments: sourceReport.attachments
+    await persistReportFromViewer(freshReport, {
+      comments: commentsObject
     }, { reloadBoard: options.reloadBoard !== false });
 
     const recipientsByEmail = new Map();
@@ -3224,7 +3262,12 @@ REGLAS:
         return;
       }
       if (event.target.closest('[data-comment-report]')) {
-        await addCommentToReport(report);
+        try {
+          await addCommentToReport(report);
+        } catch (error) {
+          console.error('[Informes] No se pudo guardar el comentario.', error);
+          await openIosSwal({ title: 'No se pudo guardar el comentario', html: `<p>${escapeHtml(error?.message || 'Revisá la conexión y volvé a intentar.')}</p>`, icon: 'error', confirmButtonText: 'Entendido' });
+        }
       }
     });
   }
