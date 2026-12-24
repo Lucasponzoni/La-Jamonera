@@ -3722,6 +3722,9 @@ Datos receta: ${JSON.stringify({ title, ingredients })}`
   };
 
   const renderEditor = async (initial = null, editorSeed = null, options = {}) => {
+    // Un editor nuevo (no la reanudación de uno a medio hacer) no reusa el id reservado por un guardado fallido:
+    // si no, duplicar u otra receta nueva podía guardarse encima de aquella.
+    if (!editorSeed) state.pendingNewRecipeId = '';
     await fetchIngredientesData();
     const isNewRecipe = !initial || options.forceNew === true;
     // SIEMPRE recargamos el detalle completo desde /recetas/{id} al editar
@@ -4237,8 +4240,15 @@ Datos receta: ${JSON.stringify({ title, ingredients })}`
     });
     if (!ok.isConfirmed) return;
     delete state.recetas[recipeId];
-    await window.dbLaJamoneraRest.write(`/recetas/${recipeId}`, null);
-    await window.dbLaJamoneraRest.write(`/recetas_index/items/${recipeId}`, null);
+    try {
+      await window.dbLaJamoneraRest.write(`/recetas/${recipeId}`, null);
+      await window.dbLaJamoneraRest.write(`/recetas_index/items/${recipeId}`, null);
+    } catch (error) {
+      // Antes el error no se mostraba y la receta desaparecía de la lista aunque siguiera guardada (volvía al recargar).
+      console.error('[Recetas] No se pudo eliminar la receta.', error);
+      state.recetas[recipeId] = item;
+      await openIosSwal({ title: 'No se pudo eliminar', html: '<p>No se pudo eliminar la receta. Revisá la conexión y volvé a intentar.</p>', icon: 'error', confirmButtonText: 'Entendido' });
+    }
     renderRecetas();
   };
 
@@ -4266,8 +4276,12 @@ Datos receta: ${JSON.stringify({ title, ingredients })}`
     }
   };
 
+  // Un solo guardado a la vez: un segundo envío mientras se guardaba (Enter en un campo) creaba otra receta igual.
+  let savingRecipe = false;
   recipeEditorForm?.addEventListener('submit', async (event) => {
     event.preventDefault();
+    if (savingRecipe) return;
+    savingRecipe = true;
 
     Swal.fire({
       title: 'Guardando receta...',
@@ -4305,9 +4319,10 @@ Datos receta: ${JSON.stringify({ title, ingredients })}`
     } catch (error) {
       undoSave?.();
       Swal.close();
-      await openIosSwal({ title: 'Revisá los datos', html: `<p>${error.message || 'No se pudo guardar la receta.'}</p>`, icon: 'warning', confirmButtonText: 'Entendido' });
+      await openIosSwal({ title: 'Revisá los datos', html: `<p>${escapeHtml(error.message || 'No se pudo guardar la receta.')}</p>`, icon: 'warning', confirmButtonText: 'Entendido' });
       return;
     } finally {
+      savingRecipe = false;
       Swal.close();
     }
   });
