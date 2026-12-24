@@ -85,7 +85,23 @@
     state.html = html;
 
     state.input = null;
-    if (opts.input) {
+    if (opts.input === 'radio') {
+      // Opciones excluyentes (inputOptions: { valor: 'Etiqueta' }); el resultado es el valor elegido.
+      // Antes caía en un campo de texto con el valor inicial escrito, sin forma de elegir otra opción.
+      const group = document.createElement('sl-radio-group');
+      group.className = ['lj-alert-input', 'lj-alert-radio', opts.inputClass].filter(Boolean).join(' ');
+      if (opts.inputLabel) group.label = opts.inputLabel;
+      Object.entries(opts.inputOptions || {}).forEach(([value, label]) => {
+        const radio = document.createElement('sl-radio');
+        radio.value = value;
+        radio.textContent = String(label);
+        radio.style.paddingBlock = '0.3rem'; // renglón cómodo para tocar con el dedo
+        group.append(radio);
+      });
+      if (opts.inputValue != null) group.value = String(opts.inputValue);
+      popup.append(group);
+      state.input = group;
+    } else if (opts.input) {
       const tag = opts.input === 'textarea' ? 'sl-textarea' : 'sl-input';
       const input = document.createElement(tag);
       if (tag === 'sl-input') input.type = ['password', 'email', 'number', 'tel', 'url', 'search'].includes(opts.input) ? opts.input : 'text';
