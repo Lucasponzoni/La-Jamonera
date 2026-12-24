@@ -1324,8 +1324,11 @@
     showState('loading');
     try {
       await window.laJamoneraReady;
-      const users = await window.dbLaJamoneraRest.read('/informes/users');
-      const emailPrefs = await window.dbLaJamoneraRest.read('/informes/email_preferences');
+      // Personas y preferencias de email en paralelo (antes una esperaba a la otra).
+      const [users, emailPrefs] = await Promise.all([
+        window.dbLaJamoneraRest.read('/informes/users'),
+        window.dbLaJamoneraRest.read('/informes/email_preferences')
+      ]);
       state.users = users && typeof users === 'object' ? users : {};
       state.emailPrefs = emailPrefs && typeof emailPrefs === 'object' ? emailPrefs : {};
       renderUsers();
@@ -2840,14 +2843,24 @@ REGLAS:
     reader.readAsDataURL(file);
   });
 
-  const persistDraft = async () => {
+  // Copia base64 de cada adjunto, leída una sola vez por archivo. Antes el borrador se guardaba en CADA tecla y
+  // releía todos los adjuntos completos (hasta 10 MB cada uno): con fotos adjuntas escribir se volvía lento.
+  const attachmentDataUrls = new WeakMap();
+  const getAttachmentDataUrl = (file) => {
+    if (!attachmentDataUrls.has(file)) {
+      attachmentDataUrls.set(file, readFileAsDataUrl(file).catch((error) => {
+        attachmentDataUrls.delete(file);
+        throw error;
+      }));
+    }
+    return attachmentDataUrls.get(file);
+  };
+
+  let draftTimer = null;
+  const persistDraftNow = async () => {
+    clearTimeout(draftTimer);
+    draftTimer = null;
     try {
-      const attachments = await Promise.all(state.attachments.map(async (item) => ({
-        name: item.file.name,
-        type: item.file.type,
-        size: item.file.size,
-        dataUrl: await readFileAsDataUrl(item.file)
-      })));
       const draft = {
         editorHtml: informeEditor.innerHTML,
         userId: ljSelectValue(informeUserSelect),
@@ -2857,16 +2870,40 @@ REGLAS:
         formatBlock: ljSelectValue(formatBlockSelect),
         textColor: textColorInput.value,
         highlightColor: highlightColorInput.value,
-        attachments,
         updatedAt: Date.now()
       };
-      localStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
+      let attachments = [];
+      try {
+        attachments = await Promise.all(state.attachments.map(async (item) => ({
+          name: item.file.name,
+          type: item.file.type,
+          size: item.file.size,
+          dataUrl: await getAttachmentDataUrl(item.file)
+        })));
+      } catch (_) {
+        attachments = null;
+      }
+      try {
+        if (!attachments) throw new Error('attachments_unavailable');
+        localStorage.setItem(DRAFT_KEY, JSON.stringify({ ...draft, attachments }));
+      } catch (_) {
+        // Adjuntos demasiado pesados para el almacenamiento del navegador: se guarda al menos el texto. Antes no se
+        // guardaba nada y al volver a abrir quedaba el borrador VIEJO encima de lo escrito.
+        localStorage.setItem(DRAFT_KEY, JSON.stringify({ ...draft, attachments: [], attachmentsOmitted: state.attachments.length > 0 }));
+      }
     } catch (error) {
       // noop
     }
   };
+  // Borrador con una pausa corta después de la última tecla.
+  const persistDraft = () => {
+    clearTimeout(draftTimer);
+    draftTimer = setTimeout(persistDraftNow, 500);
+  };
 
   const clearDraft = () => {
+    clearTimeout(draftTimer);
+    draftTimer = null;
     localStorage.removeItem(DRAFT_KEY);
   };
 
@@ -2889,6 +2926,15 @@ REGLAS:
       if (draft.textColor) textColorInput.value = draft.textColor;
       if (draft.highlightColor) highlightColorInput.value = draft.highlightColor;
 
+      // Si los adjuntos no entraron en el borrador, se conservan los que ya están en pantalla.
+      if (draft.attachmentsOmitted && state.attachments.length) {
+        renderAttachments();
+        updateImportanceLabel();
+        updateToolbarState();
+        updatePreview();
+        return;
+      }
+
       state.attachments.forEach((item) => {
         if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
       });
@@ -2897,6 +2943,7 @@ REGLAS:
         const response = await fetch(item.dataUrl);
         const blob = await response.blob();
         const file = new File([blob], item.name, { type: item.type || blob.type });
+        attachmentDataUrls.set(file, Promise.resolve(item.dataUrl));
         return {
           file,
           type: getFileCategory(file),
@@ -3215,8 +3262,8 @@ REGLAS:
     }
   }, { passive: true });
 
-  window.addEventListener('beforeunload', persistDraft);
-  LJModal.on(informesModal, 'hidden', persistDraft);
+  window.addEventListener('beforeunload', persistDraftNow);
+  LJModal.on(informesModal, 'hidden', persistDraftNow);
   informeUserSelect.addEventListener('change', persistDraft);
   fontSizeSelect.addEventListener('change', persistDraft);
   formatBlockSelect.addEventListener('change', persistDraft);
