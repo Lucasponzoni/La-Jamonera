@@ -88,6 +88,13 @@
   const SUPABASE = window.LJ_BACKEND === 'supabase';
   let publicBundle = null;
   const loadPublicBundle = async (id, recipeId = '') => {
+    // El HTML ya pidió la trazabilidad al empezar a cargar (window.ljTracePrefetch): se usa esa respuesta una sola
+    // vez; si falló, se vuelve a pedir acá como siempre.
+    const early = window.ljTracePrefetch;
+    if (!recipeId && early?.bundle && early.id === id) {
+      window.ljTracePrefetch = null;
+      try { return safeObject(await early.bundle); } catch (_) { /* se reintenta abajo */ }
+    }
     const cfg = window.LJ_SUPABASE;
     const res = await fetch(`${cfg.url}/rest/v1/rpc/traza_publica`, {
       method: 'POST',

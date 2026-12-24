@@ -4,6 +4,40 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Trazabilidad pública | La Jamonera</title>
+  <!-- Los datos de la trazabilidad se piden acá, antes que estilos y scripts: un script del final de la página no corre
+       hasta que bajan todas las hojas de estilo, y en un celular eso demoraba el pedido varios segundos.
+       JS/produccion_publica.js usa esta respuesta. La URL y la clave tienen que coincidir con las de JS/data/config.js. -->
+  <script>
+    (function ljTracePrefetch() {
+      try {
+        if (localStorage.getItem('lj-backend') === 'firebase') return;
+      } catch (_) { /* almacenamiento bloqueado: se sigue */ }
+      var params = new URLSearchParams(location.search);
+      var id = (params.get('id') || '').trim() || (location.pathname.split('/').filter(Boolean).pop() || '').trim();
+      if (!id || !window.fetch) return;
+      var base = 'https://bpbsqhdxbfhdticbnnnm.supabase.co/rest/v1/rpc/';
+      var key = 'sb_publishable_rImpkWVzA815uOiCSciiYA_kvBrtxG1';
+      var post = function (fn, body) {
+        var request = fetch(base + fn, {
+          method: 'POST',
+          headers: { apikey: key, Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
+          body: JSON.stringify(body)
+        }).then(function (res) {
+          if (!res.ok) throw new Error(fn + ' ' + res.status);
+          return res.json();
+        });
+        request.catch(function () { /* lo maneja quien la use */ });
+        return request;
+      };
+      window.ljTracePrefetch = { id: id, bundle: post('traza_publica', { p_id: id, p_recipe: null }) };
+    })();
+    // Los componentes que esperan la puerta de carga (botón, diálogo, spinner) se piden ya. El autoloader de
+    // Shoelace recién corre después de todos los scripts del final y bajaba sus módulos en cadena: en un celular
+    // eran ~3 s más de spinner. Son las mismas URL que pide el autoloader, así que no se bajan dos veces.
+    ['button', 'dialog', 'spinner'].forEach(function (name) {
+      try { import('./vendor/shoelace/components/' + name + '/' + name + '.js').catch(function () { /* el autoloader reintenta */ }); } catch (_) { /* navegador sin import() */ }
+    });
+  </script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <!-- Datos: la conexión con Supabase y la descarga del SDK arrancan junto con el HTML, no al final de los scripts.
@@ -25,29 +59,31 @@
     const ljCore = [...new Set([...document.querySelectorAll('sl-button, sl-input, sl-icon, sl-dialog, sl-dropdown, sl-drawer, sl-spinner, sl-icon-button')].map((n) => n.localName))].map((t) => customElements.whenDefined(t));
     Promise.race([Promise.allSettled(ljCore), new Promise((r) => setTimeout(r, 2500))]).then(() => document.documentElement.classList.add('lj-ready'));
   </script>
+  <!-- Hojas que la trazabilidad no usa al abrir (planilla, visor, estilos de otros módulos): bajan sin frenar el primer
+       pintado (media="print" hasta que llegan). Siguen en su lugar, así que el orden de la cascada no cambia. -->
   <link rel="stylesheet" href="./CSS/legacy/00-base.css?v=202612240159">
   <link rel="stylesheet" href="./CSS/legacy/01-login.css?v=202612240159">
-  <link rel="stylesheet" href="./CSS/legacy/02-modal-ingredientes.css?v=202612240159">
+  <link rel="stylesheet" href="./CSS/legacy/02-modal-ingredientes.css?v=202612240159" media="print" onload="this.media='all'">
   <link rel="stylesheet" href="./CSS/legacy/03-componentes.css?v=202612240159">
   <link rel="stylesheet" href="./CSS/legacy/04-informes.css?v=202612240159">
-  <link rel="stylesheet" href="./CSS/legacy/05-recetas.css?v=202612240159">
+  <link rel="stylesheet" href="./CSS/legacy/05-recetas.css?v=202612240159" media="print" onload="this.media='all'">
   <link rel="stylesheet" href="./CSS/legacy/06-inventario.css?v=202612240159">
   <link rel="stylesheet" href="./CSS/legacy/07-produccion.css?v=202612240159">
-  <link rel="stylesheet" href="./CSS/legacy/08-produccion-card.css?v=202612240159">
-  <link rel="stylesheet" href="./CSS/legacy/09-recetas-card.css?v=202612240159">
+  <link rel="stylesheet" href="./CSS/legacy/08-produccion-card.css?v=202612240159" media="print" onload="this.media='all'">
+  <link rel="stylesheet" href="./CSS/legacy/09-recetas-card.css?v=202612240159" media="print" onload="this.media='all'">
   <link rel="stylesheet" href="./CSS/legacy/10-inventario-card.css?v=202612240159">
-  <link rel="stylesheet" href="./CSS/legacy/11-produccion-2.css?v=202612240159">
+  <link rel="stylesheet" href="./CSS/legacy/11-produccion-2.css?v=202612240159" media="print" onload="this.media='all'">
   <link rel="stylesheet" href="./CSS/legacy/12-trazabilidad-ui.css?v=202612240159">
   <link rel="stylesheet" href="./CSS/legacy/13-trazabilidad-diagrama.css?v=202612240159">
-  <link rel="stylesheet" href="./CSS/legacy/14-inventario-rne.css?v=202612240159">
+  <link rel="stylesheet" href="./CSS/legacy/14-inventario-rne.css?v=202612240159" media="print" onload="this.media='all'">
   <link rel="stylesheet" href="./CSS/legacy/15-planilla.css?v=202612240159">
   <link rel="stylesheet" href="./CSS/legacy/16-trazabilidad-publica.css?v=202612240159">
-  <link rel="stylesheet" href="./CSS/legacy/17-inventario-3.css?v=202612240159">
-  <link rel="stylesheet" href="./CSS/legacy/18-produccion-qr.css?v=202612240159">
-  <link rel="stylesheet" href="./CSS/legacy/19-reparto.css?v=202612240159">
-  <link rel="stylesheet" href="./CSS/legacy/20-usuarios.css?v=202612240159">
-  <link rel="stylesheet" href="./CSS/legacy/21-misc-2026.css?v=202612240159">
-  <link rel="stylesheet" href="./CSS/legacy/22-planilla-protocolo.css?v=202612240159">
+  <link rel="stylesheet" href="./CSS/legacy/17-inventario-3.css?v=202612240159" media="print" onload="this.media='all'">
+  <link rel="stylesheet" href="./CSS/legacy/18-produccion-qr.css?v=202612240159" media="print" onload="this.media='all'">
+  <link rel="stylesheet" href="./CSS/legacy/19-reparto.css?v=202612240159" media="print" onload="this.media='all'">
+  <link rel="stylesheet" href="./CSS/legacy/20-usuarios.css?v=202612240159" media="print" onload="this.media='all'">
+  <link rel="stylesheet" href="./CSS/legacy/21-misc-2026.css?v=202612240159" media="print" onload="this.media='all'">
+  <link rel="stylesheet" href="./CSS/legacy/22-planilla-protocolo.css?v=202612240159" media="print" onload="this.media='all'">
   <link rel="stylesheet" href="./CSS/legacy/23-trazabilidad-v3.css?v=202612240159">
   <link rel="icon" type="image/webp" href="./IMG/La Jamonera Cerdito.webp">
 </head>
