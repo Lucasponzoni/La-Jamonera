@@ -2631,10 +2631,17 @@
     syncSaveButtonWithNutritionState();
   };
 
+  // Se llama en cada tecla (cantidades, ingredientes, título): la vista previa de la tabla nutricional se rearma una
+  // vez por cuadro en vez de una vez por tecla.
+  let nutritionPreviewFrame = 0;
   const markNutritionAiAsStaleIfNeeded = () => {
     state.print.cacheKey = '';
     state.print.cacheImage = null;
-    renderNutritionAiPreview();
+    if (nutritionPreviewFrame) return;
+    nutritionPreviewFrame = requestAnimationFrame(() => {
+      nutritionPreviewFrame = 0;
+      renderNutritionAiPreview();
+    });
   };
 
   const syncNutritionAiTableFromEditable = () => {
@@ -4362,9 +4369,15 @@ Datos receta: ${JSON.stringify({ title, ingredients })}`
   LJModal.on(recetasModal, 'show', loadRecetas);
 
 
+  // Con una pausa corta: antes se rearmaba la lista completa (con miniaturas y ficha) en cada tecla.
+  let recetasSearchTimer = null;
   recetasSearchInput?.addEventListener('sl-input', (event) => {
-    state.search = normalizeLower(event.target.value);
-    renderRecetas();
+    const value = event.target.value;
+    clearTimeout(recetasSearchTimer);
+    recetasSearchTimer = setTimeout(() => {
+      state.search = normalizeLower(value);
+      renderRecetas();
+    }, 150);
   });
 
   createRecipeBtn?.addEventListener('click', () => {
