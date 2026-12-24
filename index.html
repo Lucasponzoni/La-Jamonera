@@ -65,31 +65,33 @@
     const ljCore = [...new Set([...document.querySelectorAll('sl-button, sl-input, sl-icon, sl-dialog, sl-dropdown, sl-drawer, sl-spinner, sl-icon-button')].map((n) => n.localName))].map((t) => customElements.whenDefined(t));
     Promise.race([Promise.allSettled(ljCore), new Promise((r) => setTimeout(r, 2500))]).then(() => document.documentElement.classList.add('lj-ready'));
   </script>
+  <!-- Hojas de los módulos (se usan al abrir un modal, no en el inicio): bajan sin frenar el primer pintado ni los
+       scripts (media="print" hasta que llegan). Siguen en su lugar, así que el orden de la cascada no cambia. -->
   <link rel="stylesheet" href="./CSS/legacy/00-base.css?v=202612240159">
   <link rel="stylesheet" href="./CSS/legacy/01-login.css?v=202612240159">
   <link rel="stylesheet" href="./CSS/legacy/02-modal-ingredientes.css?v=202612240159">
   <link rel="stylesheet" href="./CSS/legacy/03-componentes.css?v=202612240159">
   <link rel="stylesheet" href="./CSS/legacy/04-informes.css?v=202612240159">
-  <link rel="stylesheet" href="./CSS/legacy/05-recetas.css?v=202612240159">
-  <link rel="stylesheet" href="./CSS/legacy/06-inventario.css?v=202612240159">
-  <link rel="stylesheet" href="./CSS/legacy/07-produccion.css?v=202612240159">
-  <link rel="stylesheet" href="./CSS/legacy/08-produccion-card.css?v=202612240159">
+  <link rel="stylesheet" href="./CSS/legacy/05-recetas.css?v=202612240159" media="print" onload="this.media='all'">
+  <link rel="stylesheet" href="./CSS/legacy/06-inventario.css?v=202612240159" media="print" onload="this.media='all'">
+  <link rel="stylesheet" href="./CSS/legacy/07-produccion.css?v=202612240159" media="print" onload="this.media='all'">
+  <link rel="stylesheet" href="./CSS/legacy/08-produccion-card.css?v=202612240159" media="print" onload="this.media='all'">
   <link rel="stylesheet" href="./CSS/legacy/09-recetas-card.css?v=202612240159">
-  <link rel="stylesheet" href="./CSS/legacy/10-inventario-card.css?v=202612240159">
-  <link rel="stylesheet" href="./CSS/legacy/11-produccion-2.css?v=202612240159">
-  <link rel="stylesheet" href="./CSS/legacy/12-trazabilidad-ui.css?v=202612240159">
-  <link rel="stylesheet" href="./CSS/legacy/13-trazabilidad-diagrama.css?v=202612240159">
-  <link rel="stylesheet" href="./CSS/legacy/14-inventario-rne.css?v=202612240159">
-  <link rel="stylesheet" href="./CSS/legacy/15-planilla.css?v=202612240159">
-  <link rel="stylesheet" href="./CSS/legacy/16-trazabilidad-publica.css?v=202612240159">
-  <link rel="stylesheet" href="./CSS/legacy/17-inventario-3.css?v=202612240159">
-  <link rel="stylesheet" href="./CSS/legacy/18-produccion-qr.css?v=202612240159">
-  <link rel="stylesheet" href="./CSS/legacy/19-reparto.css?v=202612240159">
+  <link rel="stylesheet" href="./CSS/legacy/10-inventario-card.css?v=202612240159" media="print" onload="this.media='all'">
+  <link rel="stylesheet" href="./CSS/legacy/11-produccion-2.css?v=202612240159" media="print" onload="this.media='all'">
+  <link rel="stylesheet" href="./CSS/legacy/12-trazabilidad-ui.css?v=202612240159" media="print" onload="this.media='all'">
+  <link rel="stylesheet" href="./CSS/legacy/13-trazabilidad-diagrama.css?v=202612240159" media="print" onload="this.media='all'">
+  <link rel="stylesheet" href="./CSS/legacy/14-inventario-rne.css?v=202612240159" media="print" onload="this.media='all'">
+  <link rel="stylesheet" href="./CSS/legacy/15-planilla.css?v=202612240159" media="print" onload="this.media='all'">
+  <link rel="stylesheet" href="./CSS/legacy/16-trazabilidad-publica.css?v=202612240159" media="print" onload="this.media='all'">
+  <link rel="stylesheet" href="./CSS/legacy/17-inventario-3.css?v=202612240159" media="print" onload="this.media='all'">
+  <link rel="stylesheet" href="./CSS/legacy/18-produccion-qr.css?v=202612240159" media="print" onload="this.media='all'">
+  <link rel="stylesheet" href="./CSS/legacy/19-reparto.css?v=202612240159" media="print" onload="this.media='all'">
   <link rel="stylesheet" href="./CSS/legacy/20-usuarios.css?v=202612240159">
-  <link rel="stylesheet" href="./CSS/legacy/21-misc-2026.css?v=202612240159">
-  <link rel="stylesheet" href="./CSS/legacy/22-planilla-protocolo.css?v=202612240159">
-  <link rel="stylesheet" href="./CSS/legacy/23-configuracion.css?v=202612240159">
-  <link rel="stylesheet" href="./CSS/legacy/23-trazabilidad-v3.css?v=202612240159">
+  <link rel="stylesheet" href="./CSS/legacy/21-misc-2026.css?v=202612240159" media="print" onload="this.media='all'">
+  <link rel="stylesheet" href="./CSS/legacy/22-planilla-protocolo.css?v=202612240159" media="print" onload="this.media='all'">
+  <link rel="stylesheet" href="./CSS/legacy/23-configuracion.css?v=202612240159" media="print" onload="this.media='all'">
+  <link rel="stylesheet" href="./CSS/legacy/23-trazabilidad-v3.css?v=202612240159" media="print" onload="this.media='all'">
   <link rel="stylesheet" href="./CSS/panel.css?v=202612240159">
   <!-- El gráfico del inicio usa ECharts: se adelanta la descarga (con prioridad baja, detrás de estilos y scripts propios)
        y ya no frena al resto de los scripts: lo ejecuta JS/ui/lazy-libs.js cuando el panel lo pide. -->
