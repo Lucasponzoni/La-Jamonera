@@ -12270,7 +12270,10 @@
       return;
     }
     if (event.target.closest('#dispatchSaveBtn')) {
+      // Un guardado a la vez (un segundo clic abría otra confirmación y podía guardar el reparto dos veces).
+      if (state.dispatchSaving) return;
       const draft = state.dispatchDraft;
+      if (!draft) return;
       draft.dispatchDate = normalizeValue(nodes.dispatchView.querySelector('#dispatchDateInput')?.value) || toIsoDate();
       draft.clientId = normalizeValue(nodes.dispatchView.querySelector('#dispatchClientId')?.value);
       draft.clientName = normalizeValue(nodes.dispatchView.querySelector('#dispatchClientInput')?.value);
@@ -12358,7 +12361,8 @@
         cancelButtonText: 'Cancelar',
         customClass: { popup: 'produccion-confirm-alert', confirmButton: 'success', cancelButton: 'secondary' }
       });
-      if (!confirmSaveDispatch.isConfirmed) return;
+      if (!confirmSaveDispatch.isConfirmed || state.dispatchSaving) return;
+      state.dispatchSaving = true;
       Swal.fire({
         title: 'Guardando reparto...',
         html: '<div class="informes-saving-spinner"><sl-spinner class="meta-spinner-login" aria-label="Guardando reparto"></sl-spinner></div>',
@@ -12370,12 +12374,23 @@
           htmlContainer: 'ios-alert-text'
         }
       });
+      // Copia de lo que se toca en memoria: si el guardado falla se vuelve atrás. Antes el reparto fallido quedaba en
+      // memoria y lo escribía el siguiente guardado de Reparto (y al reintentar se descontaba dos veces).
+      const rollbackDayToken = formatIsoToDmyCompact(draft.dispatchDate);
+      const rollbackSeq = state.reparto.sequenceByDate?.[rollbackDayToken];
+      const rollbackIndex = normalizedProducts.reduce((acc, product) => {
+        const id = normalizeValue(product.recipeId);
+        if (id && !(id in acc)) acc[id] = state.reparto.productIndex?.[id] ? deepClone(state.reparto.productIndex[id]) : undefined;
+        return acc;
+      }, {});
+      let rollbackRepartoId = '';
       try {
       const dayToken = formatIsoToDmyCompact(draft.dispatchDate);
       const seq = Number(state.reparto.sequenceByDate?.[dayToken] || 0) + 1;
       state.reparto.sequenceByDate[dayToken] = seq;
       const code = `REP-LJ-${dayToken}-${String(seq).padStart(3, '0')}`;
       const repartoId = makeId('reparto');
+      rollbackRepartoId = repartoId;
       state.reparto.registros[repartoId] = {
         id: repartoId,
         code,
@@ -12414,20 +12429,26 @@
           date: draft.dispatchDate
         });
       });
-      const persistResult = await Promise.race([
-        persistRepartoStore().then(() => 'ok').catch(() => 'error'),
-        new Promise((resolve) => setTimeout(() => resolve('timeout'), 10000))
-      ]);
-      if (persistResult !== 'ok') {
-        throw new Error(`persist_reparto_${persistResult}`);
-      }
+      // Sin carrera contra un reloj de 10 s: si «vencía» se avisaba error mientras el guardado seguía y terminaba
+      // igual, y el reintento duplicaba el reparto.
+      await persistRepartoStore();
       state.dispatchDraft = null;
       renderDispatchMain();
       Swal.close();
-      await openIosSwal({ title: 'Reparto guardado', html: `<p>Código generado: <strong>${code}</strong></p>`, icon: 'success' });
+      await openIosSwal({ title: 'Reparto guardado', html: `<p>Código generado: <strong>${escapeHtml(code)}</strong></p>`, icon: 'success' });
       } catch (error) {
+        console.error('[Producción] Falló al guardar el reparto:', error);
+        if (rollbackRepartoId) delete state.reparto.registros[rollbackRepartoId];
+        if (rollbackSeq === undefined) delete state.reparto.sequenceByDate[rollbackDayToken];
+        else state.reparto.sequenceByDate[rollbackDayToken] = rollbackSeq;
+        Object.entries(rollbackIndex).forEach(([id, entry]) => {
+          if (entry === undefined) delete state.reparto.productIndex[id];
+          else state.reparto.productIndex[id] = entry;
+        });
         Swal.close();
-        await openIosSwal({ title: 'No se pudo guardar', html: '<p>Ocurrió un error al guardar el reparto. Intentá nuevamente.</p>', icon: 'error' });
+        await openIosSwal({ title: 'No se pudo guardar', html: `<p>Ocurrió un error al guardar el reparto. Intentá nuevamente.</p>${error?.message ? `<p class="text-muted" style="font-size:.85rem"><strong>Detalle:</strong> ${escapeHtml(error.message)}</p>` : ''}`, icon: 'error' });
+      } finally {
+        state.dispatchSaving = false;
       }
       return;
     }
