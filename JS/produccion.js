@@ -1016,7 +1016,26 @@
     (Array.isArray(plan?.ingredientPlans) ? plan.ingredientPlans : [])
       .map((item) => normalizeValue(item?.ingredientId))
       .filter(Boolean)))];
-  const writeInventoryRecords = async (inventory, ids = []) => {
+  // Huella de un registro de inventario: lotes, disponible y cantidad de movimientos/consumos de cada uno. Sirve para
+  // saber si alguien (POS, autoegreso, otro usuario) lo movió entre la lectura y la escritura.
+  const inventoryRecordFingerprint = (record) => JSON.stringify((Array.isArray(record?.entries) ? record.entries : [])
+    .map((entry) => [
+      normalizeValue(entry?.id),
+      Number(entry?.availableQty ?? -1),
+      Number(entry?.availableKg ?? -1),
+      Array.isArray(entry?.movementHistory) ? entry.movementHistory.length : 0,
+      Array.isArray(entry?.productionUsage) ? entry.productionUsage.length : 0
+    ]));
+  // Toma la huella de los registros tal como están en memoria (recién leídos), antes de aplicarles el descuento.
+  const captureInventoryBaseline = (ids = [], inventory = state.inventario) => [...new Set((Array.isArray(ids) ? ids : []).map(normalizeValue).filter(Boolean))]
+    .reduce((acc, ingredientId) => {
+      acc[ingredientId] = inventoryRecordFingerprint(inventory?.items?.[ingredientId]);
+      return acc;
+    }, {});
+  const INVENTORY_CHANGED_MESSAGE = 'El inventario de un insumo cambió mientras se guardaba (venta del local, egreso automático u otro usuario). No se guardó ese insumo: revisá y volvé a intentar.';
+  // baseline: si viene, antes de escribir cada registro se relee del servidor (sin caché) y, si su huella no es la
+  // de la lectura usada para calcular, no se escribe: guardar el registro entero pisaría ese movimiento.
+  const writeInventoryRecords = async (inventory, ids = [], { baseline = null } = {}) => {
     const uniqueIds = [...new Set((Array.isArray(ids) ? ids : []).map(normalizeValue).filter(Boolean))];
     // Una fila del índice (sin lotes) nunca se guarda como si fuera el registro completo: el servidor borraría
     // todos los lotes del ingrediente. Pasaba cuando fallaba la lectura del detalle (sin red, 429, tiempo agotado).
@@ -1024,12 +1043,27 @@
     if (withoutDetail.length) {
       throw new Error(`No se pudo leer el detalle de inventario de ${withoutDetail.length} ingrediente(s); no se guardó el inventario. Reintentá en unos segundos.`);
     }
+    // Primero se controlan TODOS (en paralelo) y recién después se escribe: si uno cambió no queda nada a medias.
+    if (baseline) {
+      const checked = uniqueIds.filter((ingredientId) => Object.prototype.hasOwnProperty.call(baseline, ingredientId));
+      const changed = await Promise.all(checked.map(async (ingredientId) => {
+        window.dbLaJamoneraRest.clearCache?.(`/inventario/items/${ingredientId}`);
+        const fresh = await window.dbLaJamoneraRest.read(`/inventario/items/${ingredientId}`);
+        return inventoryRecordFingerprint(fresh) !== baseline[ingredientId];
+      }));
+      if (changed.some(Boolean)) {
+        const error = new Error(INVENTORY_CHANGED_MESSAGE);
+        error.code = 'inventory_changed';
+        throw error;
+      }
+    }
     for (const ingredientId of uniqueIds) {
       await window.dbLaJamoneraRest.write(`/inventario/items/${ingredientId}`, stripUndefinedDeep(safeObject(inventory?.items?.[ingredientId])));
     }
   };
   const writeInventoryRecordsForPlans = async (inventory, ...plans) => {
-    await writeInventoryRecords(inventory, getInventoryIdsFromPlans(...plans));
+    const options = plans.length && plans[plans.length - 1]?.baseline ? plans.pop() : {};
+    await writeInventoryRecords(inventory, getInventoryIdsFromPlans(...plans), options);
   };
   const initialsFromName = (value) => normalizeValue(value)
     .split(/\s+/)
@@ -6733,6 +6767,7 @@
           .map((item) => normalizeValue(item.id))
           .filter(Boolean)))];
       await ensureInventoryDetailsForIds(ingredientRowsToLoad, { force: true, strict: true });
+      const xlsxInventoryBaseline = captureInventoryBaseline(ingredientRowsToLoad);
       const byDispatch = {};
       rows.forEach((row) => {
         const key = `${normalizeValue(row.invoiceDate || toIsoDate())}__${normalizeValue(row.invoiceNumber)}__${normalizeValue(row.clientId || row.clientName)}`;
@@ -6852,7 +6887,7 @@
           createdBy: getCurrentUserLabel()
         };
       }
-      await writeInventoryRecords(state.inventario, [...touchedInventoryIds]);
+      await writeInventoryRecords(state.inventario, [...touchedInventoryIds], { baseline: xlsxInventoryBaseline });
       await persistRepartoStore();
       Swal.close();
       state.dispatchXlsxDraft = buildDispatchXlsxDraft();
@@ -6902,10 +6937,12 @@
       const touchedInventoryIds = new Set();
       const safeRowId = normalizeValue(rowId);
       const rows = draft.rows.filter((row) => normalizeValue(row.id) === safeRowId && !row.disabled && normalizeValue(row.mappedTargetId));
-      await ensureInventoryDetailsForIds(rows.flatMap((row) =>
+      const conflictIngredientIds = rows.flatMap((row) =>
         (Array.isArray(row.mappedIngredients) ? row.mappedIngredients : [])
           .map((item) => normalizeValue(item.id))
-          .filter(Boolean)), { force: true, strict: true });
+          .filter(Boolean));
+      await ensureInventoryDetailsForIds(conflictIngredientIds, { force: true, strict: true });
+      const conflictInventoryBaseline = captureInventoryBaseline(conflictIngredientIds);
       for (const row of rows) {
         const dispatchDate = normalizeDispatchDateToken(row.invoiceDate) || toIsoDate();
         const mappedIngredients = Array.isArray(row.mappedIngredients) ? row.mappedIngredients : [];
@@ -6960,7 +6997,7 @@
       }
 
       if (resolvedCount > 0) {
-        await writeInventoryRecords(state.inventario, [...touchedInventoryIds]);
+        await writeInventoryRecords(state.inventario, [...touchedInventoryIds], { baseline: conflictInventoryBaseline });
         await persistRepartoStore();
       }
       recomputeDispatchXlsxDraftRows(draft);
@@ -7915,12 +7952,13 @@
       }
       await ensureInventoryDetailsForIds(getInventoryIdsFromPlans({ ingredientPlans: registro.lots || [] }), { force: true, strict: true });
       const latestInventory = safeObject(state.inventario);
+      const cancelBaseline = captureInventoryBaseline(getInventoryIdsFromPlans({ ingredientPlans: registro.lots || [] }), latestInventory);
       const restored = applyPlanOnInventory(latestInventory, { ingredientPlans: registro.lots || [] }, productionId, registro.productionDate, 'restore');
       const registros = deepClone(state.registros);
       const previous = deepClone(registros[productionId]);
       delete registros[productionId];
       removeRecipeMovementsBySource({ recipeId: registro.recipeId, sourceId: productionId, sourceCode: productionId });
-      await writeInventoryRecordsForPlans(restored, { ingredientPlans: registro.lots || [] });
+      await writeInventoryRecordsForPlans(restored, { ingredientPlans: registro.lots || [] }, { baseline: cancelBaseline });
       await window.dbLaJamoneraRest.write(`${REGISTROS_PATH}/${productionId}`, null);
       await removePublicTrace(productionId);
       const recipeIndexPath = `${REPARTO_PATH}/productIndex/${normalizeValue(registro.recipeId)}`;
@@ -10239,6 +10277,19 @@
         const observations = normalizeValue(nodes.editor.querySelector('#produccionObsInput')?.value);
         // Lote antiguo (retroactivo): NO toca inventario. No descuenta stock ni
         // aplica resoluciones de vencidos. inventarioNext queda sin cambios.
+        // El modal de confirmación pudo quedar abierto un rato: se relee el inventario del servidor justo antes de
+        // descontar y se recalcula el plan. Si los lotes o cantidades cambiaron, no se guarda y se pide revisar.
+        let inventoryBaseline = null;
+        if (!state.loteAntiguo) {
+          await ensureInventoryDetailsForRecipe(recipe, { force: true, strict: true });
+          const freshPlan = buildPlanForRecipe(recipe, qty, date, { sinTrazabilidad: state.sinTrazabilidad, skipTraceIngredients: state.skipTraceIngredients, loteAntiguo: false });
+          if (JSON.stringify(freshPlan.locks) !== JSON.stringify(revalidated.locks) || freshPlan.isValid !== revalidated.isValid) {
+            const error = new Error('El stock de los insumos cambió mientras confirmabas (venta del local, egreso automático u otro usuario). No se guardó nada: revisá el desglose y volvé a confirmar.');
+            error.code = 'inventory_changed';
+            throw error;
+          }
+          inventoryBaseline = captureInventoryBaseline(getInventoryIdsFromPlans(revalidated));
+        }
         const inventoryWithResolutions = state.loteAntiguo ? state.inventario : applyPendingExpiryActionsOnInventory(state.inventario);
         inventarioNext = state.loteAntiguo ? state.inventario : applyPlanOnInventory(inventoryWithResolutions, revalidated, productionId, date, 'consume');
         const packagingMeta = getRecipePackagingMeta(recipe, date);
@@ -10336,7 +10387,7 @@
         if (!wasLoteAntiguo) {
           // Sólo producción normal escribe inventario (descuento de ingredientes).
           inventoryTouched = true;
-          await writeInventoryRecordsForPlans(inventarioNext, revalidated);
+          await writeInventoryRecordsForPlans(inventarioNext, revalidated, { baseline: inventoryBaseline });
         }
         await window.dbLaJamoneraRest.write(SEQUENCE_PATH, nextSequence);
         await window.dbLaJamoneraRest.write(`${REGISTROS_PATH}/${productionId}`, registro);
@@ -10395,7 +10446,7 @@
         // silencioso y no aparecía nada en consola).
         console.error('[Producción] Falló al confirmar producción:', error);
         let rollbackFailed = false;
-        if (inventoryTouched && !registroSaved && productionId) {
+        if (inventoryTouched && !registroSaved && productionId && error?.code !== 'inventory_changed') {
           // Se había empezado a descontar stock pero la producción no llegó a guardarse: se devuelve lo descontado
           // (sólo los consumos con este ID, así que vale también si el guardado se cortó a mitad).
           try {
@@ -10420,6 +10471,8 @@
           icon: 'error',
           confirmButtonText: 'Entendido'
         });
+        // Si el stock cambió, el desglose en pantalla queda recalculado con lo recién leído.
+        if (error?.code === 'inventory_changed' && state.editorRenderSeq === editorRenderSeq) await updateEditorPlan();
       }
     };
     let isConfirmingProduction = false;
