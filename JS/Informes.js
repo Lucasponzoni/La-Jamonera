@@ -146,10 +146,10 @@
 
   const renderUserAvatar = (user) => {
     if (user.photoUrl) {
-      return `<span class="user-avatar-thumb"><span class="thumb-loading"><sl-spinner class="meta-spinner-login" aria-label="Cargando"></sl-spinner></span><img class="thumb-image js-user-photo" src="${(window.ljThumb || String)(user.photoUrl)}" alt="${user.fullName}"></span>`;
+      return `<span class="user-avatar-thumb"><span class="thumb-loading"><sl-spinner class="meta-spinner-login" aria-label="Cargando"></sl-spinner></span><img class="thumb-image js-user-photo" src="${escapeHtml((window.ljThumb || String)(user.photoUrl))}" alt="${escapeHtml(user.fullName)}"></span>`;
     }
     const initials = initialsFromName(user.fullName);
-    return `<span class="user-avatar-thumb user-avatar-initials">${initials || '<sl-icon name="person-fill"></sl-icon>'}</span>`;
+    return `<span class="user-avatar-thumb user-avatar-initials">${initials ? escapeHtml(initials) : '<sl-icon name="person-fill"></sl-icon>'}</span>`;
   };
 
   const prepareThumbLoaders = (selector) => {
@@ -725,11 +725,11 @@
 
     informesUsersList.innerHTML = users.map((user) => `
       <div class="informe-user-circle-wrap">
-        <article class="informe-user-circle" data-user-id="${user.id}">
+        <article class="informe-user-circle" data-user-id="${escapeHtml(user.id)}">
           ${renderUserAvatar(user)}
           <div class="informe-user-main">
-            <h6>${user.fullName}</h6>
-            <p>${user.position}</p><small class="email-user">${user.email || ""}</small>
+            <h6>${escapeHtml(user.fullName)}</h6>
+            <p>${escapeHtml(user.position)}</p><small class="email-user">${escapeHtml(user.email || '')}</small>
           </div>
         </article>
         <div class="informe-user-actions">
@@ -750,7 +750,7 @@
     const current = ljSelectValue(informeUserSelect);
 
     // "Seleccioná un usuario" es el placeholder del sl-select.
-    const options = users.map((user) => `<sl-option value="${ljOptionValue(user.id)}">${user.fullName} (${user.position})</sl-option>`).join('');
+    const options = users.map((user) => `<sl-option value="${ljOptionValue(user.id)}">${escapeHtml(user.fullName)} (${escapeHtml(user.position)})</sl-option>`).join('');
     informeUserSelect.innerHTML = `${options}<sl-option value="create">Crear nuevo usuario</sl-option>`;
 
     ljSetSelectValue(informeUserSelect, current && state.users[current] ? current : '');
@@ -1052,7 +1052,7 @@
         return `
           <button type="button" class="lj-tile attachment-card" data-view-image="${idx}">
             <span class="attachment-loader"><sl-spinner class="meta-spinner-login" aria-label="Cargando"></sl-spinner></span>
-            <img src="${item.previewUrl}" alt="${item.file.name}" class="attachment-image js-attachment-preview">
+            <img src="${escapeHtml(item.previewUrl)}" alt="${escapeHtml(item.file.name)}" class="attachment-image js-attachment-preview">
           </button>
         `;
       }
@@ -1060,7 +1060,7 @@
       return `
         <div class="attachment-card attachment-doc">
           <sl-icon name="${fileIcon(item.file)}"></sl-icon>
-          <span>${item.file.name}</span>
+          <span>${escapeHtml(item.file.name)}</span>
         </div>
       `;
     }).join('');
@@ -1422,7 +1422,7 @@
           <section class="step-block">
             <h6 class="step-title">2) Fotografía (opcional)</h6>
             <div class="step-content">
-              <div id="userPhotoPreview" class="image-preview-circle">${initial?.photoUrl ? `<img src="${initial.photoUrl}" alt="Foto">` : '<span class="image-placeholder-circle-2 user-initials-preview"><sl-icon name="person-fill"></sl-icon></span>'}</div>
+              <div id="userPhotoPreview" class="image-preview-circle">${initial?.photoUrl ? `<img src="${escapeHtml(initial.photoUrl)}" alt="Foto">` : '<span class="image-placeholder-circle-2 user-initials-preview"><sl-icon name="person-fill"></sl-icon></span>'}</div>
               <input id="userPhotoInput" type="file" class="image-file-input" accept="image/*" hidden>
               <sl-button id="userPhotoPickBtn" type="button" variant="default" class="users-photo-pick"><i slot="prefix" class="fa-solid fa-camera"></i>Elegir foto</sl-button>
             </div>
@@ -1441,7 +1441,7 @@
           }
           const initials = initialsFromName(fullNameInput.value);
           preview.innerHTML = initials
-            ? `<span class="image-placeholder-circle-2 user-initials-preview">${initials}</span>`
+            ? `<span class="image-placeholder-circle-2 user-initials-preview">${escapeHtml(initials)}</span>`
             : '<span class="image-placeholder-circle-2 user-initials-preview"><sl-icon name="person-fill"></sl-icon></span>';
         };
 
@@ -1810,9 +1810,9 @@ REGLAS:
     const attachmentHtml = attachments.length
       ? attachments.map((item, index) => {
         if (item.type === 'image') {
-          return `<button type="button" class="lj-tile attachment-card" data-open-report-image="${index}"><span class="attachment-loader"><sl-spinner class="meta-spinner-login" aria-label="Cargando"></sl-spinner></span><img src="${item.url}" alt="${escapeHtml(item.name)}" class="attachment-image js-informe-viewer-image"></button>`;
+          return `<button type="button" class="lj-tile attachment-card" data-open-report-image="${index}"><span class="attachment-loader"><sl-spinner class="meta-spinner-login" aria-label="Cargando"></sl-spinner></span><img src="${escapeHtml(item.url)}" alt="${escapeHtml(item.name)}" class="attachment-image js-informe-viewer-image"></button>`;
         }
-        return `<a href="${item.url}" target="_blank" rel="noopener noreferrer" class="attachment-card attachment-doc"><sl-icon name="file-earmark"></sl-icon><span>${escapeHtml(item.name)}</span></a>`;
+        return `<a href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer" class="attachment-card attachment-doc"><sl-icon name="file-earmark"></sl-icon><span>${escapeHtml(item.name)}</span></a>`;
       }).join('')
       : '<div class="informes-empty">Sin adjuntos</div>';
 
@@ -2080,7 +2080,7 @@ REGLAS:
             ${currentAttachments.length ? currentAttachments.map((item, idx) => `
               <article class="attachment-card ${item.type !== 'image' ? 'attachment-doc' : ''}" data-edit-attachment="${idx}">
                 ${item.type === 'image'
-                  ? `<img src="${item.url}" alt="${escapeHtml(item.name)}" class="attachment-image is-loaded">`
+                  ? `<img src="${escapeHtml(item.url)}" alt="${escapeHtml(item.name)}" class="attachment-image is-loaded">`
                   : `<sl-icon name="file-earmark"></sl-icon><span>${escapeHtml(item.name)}</span>`}
                 <sl-button variant="text" size="small" type="button" class="lj-icon-btn remove-attachment-btn is-danger" data-remove-edit-attachment="${idx}" title="Quitar adjunto" aria-label="Quitar adjunto"><i class="fa-solid fa-circle-xmark"></i></sl-button>
               </article>
@@ -2174,7 +2174,7 @@ REGLAS:
             ? currentAttachments.map((item, idx) => `
               <article class="attachment-card ${item.type !== 'image' ? 'attachment-doc' : ''}" data-edit-attachment="${idx}">
                 ${item.type === 'image'
-                  ? `<img src="${item.url}" alt="${escapeHtml(item.name)}" class="attachment-image is-loaded">`
+                  ? `<img src="${escapeHtml(item.url)}" alt="${escapeHtml(item.name)}" class="attachment-image is-loaded">`
                   : `<sl-icon name="file-earmark"></sl-icon><span>${escapeHtml(item.name)}</span>`}
                 <sl-button variant="text" size="small" type="button" class="lj-icon-btn remove-attachment-btn is-danger" data-remove-edit-attachment="${idx}" title="Quitar adjunto" aria-label="Quitar adjunto"><i class="fa-solid fa-circle-xmark"></i></sl-button>
               </article>
@@ -2977,7 +2977,7 @@ REGLAS:
         }
         return;
       }
-      const confirm = await openIosSwal({ title: 'Eliminar usuario', html: `<p>Se eliminará a ${user.fullName}.</p>`, icon: 'warning', showCancelButton: true, confirmButtonText: 'Eliminar', cancelButtonText: 'Cancelar' });
+      const confirm = await openIosSwal({ title: 'Eliminar usuario', html: `<p>Se eliminará a ${escapeHtml(user.fullName)}.</p>`, icon: 'warning', showCancelButton: true, confirmButtonText: 'Eliminar', cancelButtonText: 'Cancelar' });
       if (!confirm.isConfirmed) return;
       await window.dbLaJamoneraRest.write(`/informes/users/${user.id}`, null);
       delete state.users[user.id];
