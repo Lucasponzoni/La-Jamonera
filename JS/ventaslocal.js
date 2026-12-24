@@ -552,7 +552,10 @@
     if (error) throw error;
     return data;
   }
+  // Cada carga lleva un número: al cambiar rápido de período o empresa, la respuesta de una consulta vieja que
+  // llega tarde ya no pisa los KPIs / la tabla / la conciliación del período nuevo.
   async function cargarResumen() {
+    const seq = (st.seqResumen = (st.seqResumen || 0) + 1);
     st.resumen = null; st.resumenComp = null; pintarKpis();
     const comp = rangoComparar(st.rango, st.clave);
     const periodo = st.rango.desde === st.rango.hasta ? fechaCorta(st.rango.desde) : `${fechaCorta(st.rango.desde)} al ${fechaCorta(st.rango.hasta)}`;
@@ -561,12 +564,14 @@
       // El catálogo (foto y vínculo del producto más vendido) se espera junto: así la tarjeta sale completa de una.
       const [r, c] = await Promise.all([resumen(st.rango.desde, st.rango.hasta), st.comparar ? resumen(comp.desde, comp.hasta) : Promise.resolve(null),
         Promise.resolve(cargarCatalogo()).catch(() => null)]);
+      if (seq !== st.seqResumen) return;
       st.resumen = r; st.resumenComp = c;
       // «Hoy» sin ventas todavía (temprano, domingo, feriado): se muestra el último día con ventas, aclarado arriba.
       if (st.clave === 'hoy' && !Number(r?.comprobantes || 0)) {
         let q = st.sb.from('im5_comprobantes').select('fecha').lt('fecha', st.rango.desde).eq('anulada', false).eq('tipo', 'FA');
         if (st.empresa) q = q.eq('empresa', st.empresa);
         const { data: ult } = await q.order('fecha', { ascending: false }).limit(1);
+        if (seq !== st.seqResumen) return;
         const f = ult?.[0]?.fecha;
         if (f) {
           const nombreDia = (d) => `${DIAS_SEM[diaSemana(d)]} ${fechaCorta(d)}`;
@@ -577,6 +582,7 @@
         }
       }
     } catch (e) {
+      if (seq !== st.seqResumen) return;
       notify('error', 'No se pudieron leer las ventas', textoError(e));
       st.resumen = {};
     }
@@ -647,7 +653,9 @@
     const body = $('vlTablaBody');
     body.innerHTML = '<tr class="vl-tabla-vacia"><td colspan="7"><sl-spinner></sl-spinner></td></tr>';
     const desde = st.pagina * POR_PAGINA;
+    const seq = (st.seqTabla = (st.seqTabla || 0) + 1);
     const { data, error, count } = await consultaComprobantes().range(desde, desde + POR_PAGINA - 1);
+    if (seq !== st.seqTabla) return;
     if (error) { body.innerHTML = `<tr class="vl-tabla-vacia"><td colspan="7">${esc(textoError(error))}</td></tr>`; return; }
     st.total = count || 0;
     body.innerHTML = (data || []).length ? data.map(filaHtml).join('')
@@ -1263,8 +1271,18 @@
         <sl-switch size="small" ${k.on ? 'checked' : ''} data-kpi-on></sl-switch></li>`;
     }).join('');
   }
+  // ¿El formulario del POS cambió algo respecto de lo guardado? (sólo los campos que muestra el formulario)
+  function posCambio(nuevo, antes) {
+    const a = { ...posCfg(), ...(antes || {}) };
+    const r0 = a.repartos || {};
+    return nuevo.activo !== Boolean(a.activo) || nuevo.desde !== String(a.desde || '')
+      || nuevo.excluirMateriaPrima !== (a.excluirMateriaPrima !== false) || nuevo.iaSoloVencidos !== (a.iaSoloVencidos !== false)
+      || nuevo.avisarSinStock !== (a.avisarSinStock !== false) || nuevo.repartos.activo !== (r0.activo !== false)
+      || nuevo.repartos.usuario !== (String(r0.usuario || 'BRENDA').trim().toUpperCase() || 'BRENDA') || nuevo.repartos.exigeObs !== (r0.exigeObs !== false);
+  }
   async function guardarConfig() {
     const f = leerCfgForm();
+    const cfgPosAntes = st.cfg.pos;
     if (!f.dias.length) return notify('warning', 'Revisá la configuración', ERRORES.dias_invalidos);
     if (!f.empresas.length) return notify('warning', 'Revisá la configuración', ERRORES.empresas_invalidas);
     if (!f.tipos.length) return notify('warning', 'Revisá la configuración', 'Elegí al menos un tipo de comprobante.');
@@ -1274,8 +1292,12 @@
       const { data, error } = await st.sb.rpc('ventas_config_guardar', { p_config: f });
       if (error) throw error;
       st.cfg = data || f;
-      if (st.me?.admin || st.me?.puede_editar) {
-        const { data: pos, error: e2 } = await st.sb.rpc('ventas_pos_config_guardar', { p_pos: leerPosForm() });
+      // La config del POS se manda sólo si cambió: el RPC rearma «repartos» con usuario/activo/exigeObs y borra el
+      // resto (unidades del día, artículo de envío, excluirRecetas, materiaPrimaVentaLocal). Así guardar horarios
+      // o KPIs no toca esas reglas.
+      const posNuevo = leerPosForm();
+      if ((st.me?.admin || st.me?.puede_editar) && posCambio(posNuevo, cfgPosAntes)) {
+        const { data: pos, error: e2 } = await st.sb.rpc('ventas_pos_config_guardar', { p_pos: posNuevo });
         if (e2) throw e2;
         st.cfg.pos = pos;
       }
@@ -1534,7 +1556,9 @@
     }
   }
   async function cargarConciliacion() {
-    if (st.conc.cargando) return;
+    // Antes una carga en curso hacía ignorar la siguiente: al cambiar de período mientras cargaba quedaban los
+    // cobros del período anterior. Ahora gana la última y la vieja se descarta al llegar.
+    const seq = (st.conc.seq = (st.conc.seq || 0) + 1);
     st.conc.cargando = true;
     const { desde, hasta } = st.rango;
     $('vcBody').innerHTML = '<tr><td colspan="9" class="vl-cargando"><sl-spinner></sl-spinner></td></tr>';
@@ -1552,6 +1576,7 @@
           .or('im5_conciliado.is.null,im5_conciliado.eq.false').not('estado', 'in', '(devolucion,anulado_im5,falta_en_im5)').order('fecha_hora', { ascending: false, nullsFirst: false }).order('clave')),
         st.sb.from('conciliacion_mp').select('clave', { count: 'exact', head: true }).or('grabado_im5_at.not.is.null,im5_conciliado.eq.true')
       ]);
+      if (seq !== st.conc.seq) return;
       st.conc.nGrab = nGrab?.count || 0;
       st.conc.estado = est?.data || {};
       if (res.error) throw res.error;
@@ -1562,9 +1587,10 @@
       st.conc.sel = new Set([...st.conc.sel].filter((k) => st.conc.filas.some((f) => f.clave === k && grabable(f))));
       pintarConciliacion();
     } catch (e) {
+      if (seq !== st.conc.seq) return;
       $('vcBody').innerHTML = `<tr><td colspan="9" class="vl-ayuda">${esc(textoError(e))}</td></tr>`;
-    } finally { st.conc.cargando = false; }
-    if (st.conc.filtro === 'grabados') cargarGrabados();
+    } finally { if (seq === st.conc.seq) st.conc.cargando = false; }
+    if (seq === st.conc.seq && st.conc.filtro === 'grabados') cargarGrabados();
   }
   // Todo lo conciliado en IM5 (grabado desde acá o conciliado allá), de cualquier fecha, lo último grabado primero.
   async function cargarGrabados() {
@@ -1613,7 +1639,7 @@
     const buf = await wb.xlsx.writeBuffer();
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
-    a.download = `conciliado-en-im5_${new Date().toISOString().slice(0, 10)}.xlsx`;
+    a.download = `conciliado-en-im5_${isoAR()}.xlsx`; // fecha de Argentina (toISOString de noche daba mañana)
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   }
