@@ -2073,7 +2073,7 @@
         </div>
         <input type="hidden" id="${prefix}_method" value="ai">
 
-        <div id="${prefix}_preview" class="image-preview-circle">${initialImage ? `<img src="${initialImage}" alt="Vista previa">` : getPlaceholderCircle()}</div>
+        <div id="${prefix}_preview" class="image-preview-circle">${initialImage ? `<img src="${escapeHtml(initialImage)}" alt="Vista previa">` : getPlaceholderCircle()}</div>
 
         <div id="${prefix}_urlWrap" class="image-field-block">
           <sl-input id="${prefix}_imageUrl" label="Link de imagen" placeholder="https://..." value="${escapeHtml(initialImage || '')}"></sl-input>
@@ -2121,7 +2121,7 @@
     const aiGenerateBtn = document.getElementById(`${prefix}_aiGenerate`);
     const aiError = document.getElementById(`${prefix}_aiError`);
 
-    const setPreview = (url) => { if (preview) preview.innerHTML = url ? `<img src="${url}" alt="Vista previa">` : getPlaceholderCircle(); };
+    const setPreview = (url) => { if (preview) preview.innerHTML = url ? `<img src="${escapeHtml(url)}" alt="Vista previa">` : getPlaceholderCircle(); };
     const toggleMethod = (method) => {
       methodInput.value = method;
       methodButtons.forEach((button) => button.classList.toggle('is-active', button.dataset.imageMethod === method));
@@ -2873,7 +2873,7 @@ Datos receta: ${JSON.stringify({ title, ingredients })}`
   };
 
   const ingredientAvatarHtml = (ingredient) => ingredient?.imageUrl
-    ? `<span class="recipe-inline-avatar-wrap"><span class="thumb-loading"><sl-spinner class="meta-spinner-login" aria-label="Cargando"></sl-spinner></span><img class="recipe-inline-avatar js-recipe-inline-thumb" src="${(window.ljThumb || String)(ingredient.imageUrl)}" alt="${capitalize(ingredient.name)}" loading="lazy"></span>`
+    ? `<span class="recipe-inline-avatar-wrap"><span class="thumb-loading"><sl-spinner class="meta-spinner-login" aria-label="Cargando"></sl-spinner></span><img class="recipe-inline-avatar js-recipe-inline-thumb" src="${escapeHtml((window.ljThumb || String)(ingredient.imageUrl))}" alt="${escapeHtml(capitalize(ingredient.name))}" loading="lazy"></span>`
     : `<span class="recipe-inline-avatar-wrap recipe-inline-avatar-fallback">${getSmallPlaceholder('fa-solid fa-bowl-food')}</span>`;
 
   const prepareInlineThumbLoaders = () => {
@@ -2897,7 +2897,7 @@ Datos receta: ${JSON.stringify({ title, ingredients })}`
   };
 
   const renderRelatedIngredientAvatar = (ingredient) => ingredient?.imageUrl
-    ? `<span class="recipe-inline-avatar-wrap"><span class="thumb-loading"><sl-spinner class="meta-spinner-login" aria-label="Cargando"></sl-spinner></span><img class="recipe-inline-avatar js-recipe-inline-thumb" src="${(window.ljThumb || String)(ingredient.imageUrl)}" alt="${capitalize(ingredient.name)}" loading="lazy"></span>`
+    ? `<span class="recipe-inline-avatar-wrap"><span class="thumb-loading"><sl-spinner class="meta-spinner-login" aria-label="Cargando"></sl-spinner></span><img class="recipe-inline-avatar js-recipe-inline-thumb" src="${escapeHtml((window.ljThumb || String)(ingredient.imageUrl))}" alt="${escapeHtml(capitalize(ingredient.name))}" loading="lazy"></span>`
     : `<span class="recipe-inline-avatar-wrap recipe-inline-avatar-fallback">${getSmallPlaceholder('fa-solid fa-link')}</span>`;
 
   const buildRecipeRelatedSummaryHtml = (row) => {
@@ -3138,11 +3138,11 @@ Datos receta: ${JSON.stringify({ title, ingredients })}`
     const dropdown = document.createElement('div');
     dropdown.className = 'recipe-suggest-floating';
     dropdown.innerHTML = `${source.map((item) => `
-      <button type="button" class="lj-tile recipe-suggest-item" data-pick-ingredient="${rowId}" data-ing-id="${item.id}">
+      <button type="button" class="lj-tile recipe-suggest-item" data-pick-ingredient="${escapeHtml(rowId)}" data-ing-id="${escapeHtml(item.id)}">
         <span class="recipe-suggest-avatar-wrap">${item.imageUrl
-          ? `<span class="thumb-loading"><sl-spinner class="meta-spinner-login" aria-label="Cargando"></sl-spinner></span><img class="recipe-suggest-avatar js-recipe-suggest-thumb" src="${(window.ljThumb || String)(item.imageUrl)}" alt="${capitalize(item.name)}" loading="lazy">`
+          ? `<span class="thumb-loading"><sl-spinner class="meta-spinner-login" aria-label="Cargando"></sl-spinner></span><img class="recipe-suggest-avatar js-recipe-suggest-thumb" src="${escapeHtml((window.ljThumb || String)(item.imageUrl))}" alt="${escapeHtml(capitalize(item.name))}" loading="lazy">`
           : getSmallPlaceholder('fa-solid fa-bowl-food')}</span>
-        <span>${capitalize(item.name)}</span>
+        <span>${escapeHtml(capitalize(item.name))}</span>
       </button>`).join('')}
       <button type="button" class="lj-tile recipe-suggest-item recipe-suggest-create" data-create-ingredient-inline="${rowId}">
         <i class="fa-solid fa-plus"></i><span>Crear ingrediente</span>
@@ -4235,7 +4235,7 @@ Datos receta: ${JSON.stringify({ title, ingredients })}`
     if (!item) return;
     const ok = await openIosSwal({
       title: 'Eliminar receta',
-      html: `<p>Vas a eliminar <strong>${capitalize(item.title)}</strong>.</p><p class="mb-0">Esta acción no se puede deshacer.</p>`,
+      html: `<p>Vas a eliminar <strong>${escapeHtml(capitalize(item.title))}</strong>.</p><p class="mb-0">Esta acción no se puede deshacer.</p>`,
       icon: 'warning', showCancelButton: true, confirmButtonText: 'Eliminar', cancelButtonText: 'Cancelar'
     });
     if (!ok.isConfirmed) return;
