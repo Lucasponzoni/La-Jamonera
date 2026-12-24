@@ -994,24 +994,38 @@
     `;
   };
 
+  // Nunca lanza: los avisos por email van DESPUÉS de guardar. Antes, si fallaba el envío (sin conexión, servicio
+  // caído), el informe o el comentario ya guardado se informaba como «no se pudo guardar» y al reintentar quedaba
+  // duplicado.
   const sendEmailBatch = async (items, getPayload) => {
     if (!window.laJamoneraEmailSender || !Array.isArray(items) || !items.length) return;
-    await window.laJamoneraEmailSender.ensureConfigLoaded();
+    try {
+      await window.laJamoneraEmailSender.ensureConfigLoaded();
+    } catch (error) {
+      console.error('[Informes] No se pudo preparar el envío de emails.', error);
+      window.laJamoneraNotify?.show({ type: 'error', title: 'Error de email', message: 'No se pudieron enviar los avisos por email.' });
+      return;
+    }
 
     for (const item of items) {
       const payload = getPayload(item);
       if (!payload || !normalizeValue(payload.email)) {
         continue;
       }
-      const response = await window.laJamoneraEmailSender.sendEmail(
-        payload.name,
-        payload.subject,
-        payload.html,
-        payload.nombre,
-        payload.email
-      );
+      let response = null;
+      try {
+        response = await window.laJamoneraEmailSender.sendEmail(
+          payload.name,
+          payload.subject,
+          payload.html,
+          payload.nombre,
+          payload.email
+        );
+      } catch (error) {
+        console.error('[Informes] No se pudo enviar un email.', error);
+      }
 
-      if (response.ok) {
+      if (response?.ok) {
         window.laJamoneraNotify?.show({
           type: 'success',
           title: 'Email enviado',
@@ -1526,7 +1540,10 @@
 
     const date = getCurrentDate();
     const { year, month, day } = getDateParts(date);
-    const reportId = makeId('inf');
+    // Si un intento anterior falló a mitad de camino (el informe se escribió pero no el índice), el reintento reusa
+    // el mismo id: antes generaba otro y el informe quedaba duplicado.
+    if (!state.pendingReportId) state.pendingReportId = makeId('inf');
+    const reportId = state.pendingReportId;
 
     Swal.fire({
       title: 'Guardando informe...',
@@ -1580,6 +1597,7 @@
         attachmentsCount: attachmentsSaved.length,
         commentsCount: 0
       });
+      state.pendingReportId = '';
 
       const notifyTargets = getSelectedNotificationUsers();
       if (notifyTargets.length) {
