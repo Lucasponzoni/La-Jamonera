@@ -7,6 +7,15 @@
     host.dispatchEvent(new Event('change', { bubbles: true }));
   }, true);
 
+  // Un sl-button en «loading» sigue recibiendo clics (Shoelace sólo los frena con disabled): un segundo clic o un
+  // Enter repetían la acción en curso (guardar, exportar, grabar). Mientras carga, el clic no le llega a nadie.
+  document.addEventListener('click', (event) => {
+    // Se mira la propiedad y no el atributo: Shoelace lo refleja recién en el siguiente ciclo de render.
+    if (!event.target?.closest?.('sl-button')?.loading) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  }, true);
+
   const ENC = '~';
   // encodeURIComponent no escapa '~', así que primero lo pasamos a %7E y después todo '%' a '~'.
   window.ljOptionValue = (raw) => encodeURIComponent(String(raw ?? '')).replace(/~/g, '%7E').replace(/%/g, ENC);
