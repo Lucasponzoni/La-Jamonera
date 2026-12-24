@@ -7340,7 +7340,13 @@
     nodes.editorForm.querySelector('#inventarioEntriesSearch')?.addEventListener('input', (event) => {
       state.tableSearch = event.target.value;
       state.tablePage = 1;
-      rerenderEditorKeepViewport(ingredientId, state.editorDraft, '#inventarioEntriesSearch');
+      // Se redibuja todo el editor (formulario, calendarios, tabla): con una espera breve no se hace en cada tecla.
+      clearTimeout(state.tableSearchTimer);
+      state.tableSearchTimer = setTimeout(() => {
+        state.tableSearchTimer = null;
+        if (state.view !== 'editor' || state.selectedIngredientId !== ingredientId) return;
+        rerenderEditorKeepViewport(ingredientId, state.editorDraft, '#inventarioEntriesSearch');
+      }, 200);
     });
 
     if (window.flatpickr) {
