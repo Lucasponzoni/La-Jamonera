@@ -851,16 +851,18 @@
 
     const mermaidHost = dataNode.querySelector('[data-public-mermaid]');
     if (mermaidHost) {
-      const hasMermaid = await ensureMermaid();
-      if (hasMermaid) {
-        try {
+      // Todo lo del diagrama va dentro de este try: si Mermaid falla (carga, initialize o render) sólo se avisa en su
+      // recuadro. Antes un error de ensureMermaid() llegaba al catch de run() y borraba los datos ya mostrados.
+      try {
+        const hasMermaid = await ensureMermaid();
+        if (hasMermaid) {
           // Visor compartido con Producción (JS/ui/trace-diagram.js).
           await window.LJTraceDiagram.render(mermaidHost, buildDefinition(registro, { ...config, salidas: await leerSalidasPublicas(registro?.id) }));
-        } catch (error) {
-          mermaidHost.innerHTML = '<p class="m-0">No se pudo renderizar el diagrama.</p>';
+        } else {
+          mermaidHost.innerHTML = '<p class="m-0">No se pudo cargar Mermaid.</p>';
         }
-      } else {
-        mermaidHost.innerHTML = '<p class="m-0">No se pudo cargar Mermaid.</p>';
+      } catch (error) {
+        mermaidHost.innerHTML = '<p class="m-0">No se pudo renderizar el diagrama.</p>';
       }
     }
   };
