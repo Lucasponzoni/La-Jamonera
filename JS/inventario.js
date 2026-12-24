@@ -3929,7 +3929,7 @@
           };
         }
         if (errors.length) {
-          Swal.showValidationMessage(`Revisá días de rotación en: ${errors.join(', ')}.`);
+          Swal.showValidationMessage(`Revisá días de rotación en: ${escapeHtml(errors.join(', '))}.`);
           return false;
         }
         return payload;
@@ -5876,8 +5876,8 @@
         <div class="inv-ph-top">
           <div class="inventario-editor-photo inv-ph-photo">${ingredientAvatar(ingredient)}</div>
           <div class="inv-ph-copy">
-            <div class="inv-ph-title"><h6 class="inv-ph-name">${capitalize(ingredient.name)}</h6>${headTagsHtml}</div>
-            <p class="inv-ph-desc">${sentenceCase(ingredient.description || 'Sin descripción')}</p>
+            <div class="inv-ph-title"><h6 class="inv-ph-name">${escapeHtml(capitalize(ingredient.name))}</h6>${headTagsHtml}</div>
+            <p class="inv-ph-desc">${escapeHtml(sentenceCase(ingredient.description || 'Sin descripción'))}</p>
             <p class="inv-ph-measure">${getMeasureLabel(ingredient.measure || 'kilos')}</p>
           </div>
           <div class="inv-ph-actions">
