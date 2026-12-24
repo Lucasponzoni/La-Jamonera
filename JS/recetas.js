@@ -619,6 +619,25 @@
     await window.dbLaJamoneraRest.write('/recetas_groups', state.recipeGroups || {});
   };
 
+  // Guarda sólo el grupo de las recetas indicadas. persistRecetas() no sirve para esto: al fusionar con lo que hay en
+  // el servidor gana el valor ya guardado, así que mover una receta de grupo, sacarla de uno o eliminar un grupo con
+  // recetas no se guardaba (y la pantalla volvía sola al valor anterior). El índice lo actualiza la capa de datos.
+  const persistRecipeGroupIds = async (recipeIds) => {
+    await window.laJamoneraReady;
+    for (const id of recipeIds) {
+      await window.dbLaJamoneraRest.update(`/recetas/${id}`, { recipeGroupId: normalizeValue(state.recetas[id]?.recipeGroupId) });
+    }
+  };
+
+  // Si un guardado de grupos falla a mitad de camino, la pantalla vuelve a lo que realmente quedó guardado.
+  const reloadRecetasAfterFailedGroupSave = async () => {
+    await Swal.fire({ title: 'No se pudo guardar', html: '<p>No se pudieron guardar los cambios del grupo. Revisá la conexión y volvé a intentar.</p>', icon: 'error', customClass: { popup: 'ios-alert', confirmButton: 'ios-btn-primary' } });
+    try {
+      ['/recetas', '/recetas_index', '/recetas_groups'].forEach((path) => window.dbLaJamoneraRest.clearCache?.(path));
+      await fetchRecetas();
+    } catch (_) { /* sin conexión: queda lo que hay en pantalla */ }
+  };
+
   const persistRecetasConfig = async () => {
     await window.laJamoneraReady;
     await window.dbLaJamoneraRest.write('/recetas_config', {
@@ -1079,15 +1098,20 @@
     });
     if (!ok.isConfirmed) return;
     delete state.recipeGroups[groupId];
-    let recetasChanged = false;
-    Object.values(state.recetas).forEach((r) => {
+    const changedIds = [];
+    Object.entries(state.recetas).forEach(([id, r]) => {
       if (r && normalizeValue(r.recipeGroupId) === groupId) {
         r.recipeGroupId = '';
-        recetasChanged = true;
+        changedIds.push(id);
       }
     });
-    await persistRecipeGroups();
-    if (recetasChanged) await persistRecetas();
+    try {
+      await persistRecipeGroups();
+      if (changedIds.length) await persistRecipeGroupIds(changedIds);
+    } catch (error) {
+      console.error('[Recetas] No se pudo eliminar el grupo.', error);
+      await reloadRecetasAfterFailedGroupSave();
+    }
     state.activeRecipeGroupId = 'all';
     renderRecipeGroups();
     renderRecetas();
@@ -1130,14 +1154,20 @@
     });
     if (!result.isConfirmed) return;
     const targetIds = new Set(result.value || []);
-    Object.values(state.recetas).forEach((r) => {
+    const changedIds = [];
+    Object.entries(state.recetas).forEach(([id, r]) => {
       if (!r) return;
       const isInTarget = targetIds.has(normalizeValue(r.id));
       const wasInThisGroup = normalizeValue(r.recipeGroupId) === groupId;
-      if (isInTarget) r.recipeGroupId = groupId;
-      else if (wasInThisGroup) r.recipeGroupId = '';
+      if (isInTarget && !wasInThisGroup) { r.recipeGroupId = groupId; changedIds.push(id); }
+      else if (!isInTarget && wasInThisGroup) { r.recipeGroupId = ''; changedIds.push(id); }
     });
-    await persistRecetas();
+    try {
+      if (changedIds.length) await persistRecipeGroupIds(changedIds);
+    } catch (error) {
+      console.error('[Recetas] No se pudieron guardar las recetas del grupo.', error);
+      await reloadRecetasAfterFailedGroupSave();
+    }
     renderRecipeGroups();
     renderRecetas();
   };
