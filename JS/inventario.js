@@ -4089,6 +4089,12 @@
   const getAvailableKg = (entry) => {
     const value = Number(entry?.availableKg);
     if (Number.isFinite(value) && value >= 0) return value;
+    // Sin availableKg pero con disponible cargado: se convierte el disponible. Antes se devolvía qtyKg (lo
+    // ingresado), y un lote ya consumido contaba como entero en vencidos y por vencer.
+    const availableQtyRaw = entry?.availableQty;
+    if (availableQtyRaw !== undefined && availableQtyRaw !== null && availableQtyRaw !== '' && Number.isFinite(Number(availableQtyRaw)) && Number(availableQtyRaw) >= 0) {
+      return Number(convertToKg(Number(availableQtyRaw), entry?.unit || 'kilos') || 0);
+    }
     const qtyKg = Number(entry?.qtyKg);
     if (Number.isFinite(qtyKg) && qtyKg >= 0) return qtyKg;
     const availableQty = getAvailableQty(entry);
