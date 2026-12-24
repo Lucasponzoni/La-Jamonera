@@ -1170,16 +1170,19 @@ const printReport = async (report) => {
         if (primary != null) return primary;
         return window.dbLaJamoneraRest.read(fallbackPath).catch(() => fallback);
       };
-      const [reportsTree, inventario, recetas, reparto, registros, informesUsers] = await Promise.all([
+      // Del inventario y del reparto el panel sólo usa los proveedores (config) y los vehículos: se piden esas ramas.
+      // Antes bajaba los índices enteros en cada carga y en cada cambio (/reparto_index ~2 MB por el índice de
+      // productos, /inventario_index ~400 KB) para usar unos pocos KB.
+      const [reportsTree, inventarioConfig, recetas, repartoVehicles, registros, informesUsers] = await Promise.all([
         readPreferred('/informes_index', '/informes', {}),
-        readPreferred('/inventario_index', '/inventario', {}),
+        readPreferred('/inventario_index/config', '/inventario/config', {}),
         readPreferred('/recetas_index/items', '/recetas', {}),
-        readPreferred('/reparto_index', '/Reparto', {}),
+        readPreferred('/reparto_index/vehicles', '/Reparto/vehicles', {}),
         readPreferred('/produccion_index/registros', '/produccion/registros', {}),
         // Sólo aporta nombres y fotos: si falla, el panel se muestra igual.
         window.dbLaJamoneraRest.read('/informes/users').catch(() => null)
       ]);
-      applyData({ reportsTree, inventario, recetas, reparto, registros, informesUsers });
+      applyData({ reportsTree, inventario: { config: inventarioConfig }, recetas, reparto: { vehicles: repartoVehicles }, registros, informesUsers });
       renderAll();
       state.initialized = true;
       if (state.report && !normalize(state.report.html)) {
@@ -1215,7 +1218,7 @@ const printReport = async (report) => {
     if (!db?.ref) return;
     // Las mismas rutas que lee loadOnce: así el primer aviso de cada una sale de la caché (no vuelve a bajar nada).
     // '/informes/users' no se publica por Realtime: escucharla sólo repetía la lectura.
-    const paths = ['/informes_index', '/inventario_index', '/recetas_index/items', '/reparto_index', '/produccion_index/registros'];
+    const paths = ['/informes_index', '/inventario_index/config', '/recetas_index/items', '/reparto_index/vehicles', '/produccion_index/registros'];
     const seenInitialEvent = new Set();
     let refreshTimer = null;
     const scheduleRefresh = () => {
