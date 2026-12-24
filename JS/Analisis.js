@@ -1170,16 +1170,42 @@ REGLAS:
     if (e.target.closest('[data-print-record]'))  { await printRecord(e.target.closest('[data-print-record]').dataset.printRecord); return; }
   });
 
+  // Editar o eliminar una persona pide su clave, igual que en Informes (son las mismas personas). Antes acá se podía
+  // cambiar la clave de cualquiera sin conocerla y después firmar informes y análisis en su nombre.
+  const verifyUserPin = async (user, userId) => {
+    const keyCheck = await promptUserKey();
+    if (!keyCheck.isConfirmed) return false;
+    if (!(await window.ljVerifyPin({ ...user, id: user.id || userId }, keyCheck.value))) {
+      await openSwal({ title: 'Clave incorrecta', html: '<p>No coincide la clave del usuario.</p>', icon: 'error', confirmButtonText: 'Entendido' });
+      return false;
+    }
+    return true;
+  };
+
   analisisUsersList?.addEventListener('click', async (e) => {
     if (e.target.closest('[data-user-edit]')) {
-      const user = state.users[e.target.closest('[data-user-edit]').dataset.userEdit];
-      if (user) await openUserForm(user); return;
+      const uid = e.target.closest('[data-user-edit]').dataset.userEdit;
+      const user = state.users[uid];
+      if (!user || !(await verifyUserPin(user, uid))) return;
+      try {
+        await openUserForm(user);
+      } catch (error) {
+        await openSwal({ title: 'No se pudo guardar', html: '<p>No se pudo guardar la persona. Revisá la conexión y volvé a intentar.</p>', icon: 'error', confirmButtonText: 'Entendido' });
+      }
+      return;
     }
     if (e.target.closest('[data-user-delete]')) {
       const uid = e.target.closest('[data-user-delete]').dataset.userDelete;
-      const ok  = await openSwal({ title: 'Eliminar usuario', html: '<p>¿Seguro?</p>', icon: 'warning', showCancelButton: true, confirmButtonText: 'Eliminar', cancelButtonText: 'Cancelar', customClass: { confirmButton: 'danger' } });
+      const user = state.users[uid];
+      if (!user || !(await verifyUserPin(user, uid))) return;
+      const ok  = await openSwal({ title: 'Eliminar usuario', html: `<p>Se eliminará a ${escapeHtml(user.fullName || 'esta persona')}.</p>`, icon: 'warning', showCancelButton: true, confirmButtonText: 'Eliminar', cancelButtonText: 'Cancelar', customClass: { confirmButton: 'danger' } });
       if (!ok.isConfirmed) return;
-      await window.dbLaJamoneraRest.write(`/informes/users/${uid}`, null);
+      try {
+        await window.dbLaJamoneraRest.write(`/informes/users/${uid}`, null);
+      } catch (error) {
+        await openSwal({ title: 'No se pudo eliminar', html: '<p>Revisá la conexión y volvé a intentar.</p>', icon: 'error', confirmButtonText: 'Entendido' });
+        return;
+      }
       delete state.users[uid];
       renderUsers();
     }
