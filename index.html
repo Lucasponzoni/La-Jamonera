@@ -26,6 +26,36 @@
       window.location.replace('./login.html');
     })();
   </script>
+  <!-- Shoelace y puerta de carga. Antes era un <script type="module">: los módulos corren después de TODOS los scripts
+       diferidos (~2 MB de JS), así que el autoloader arrancaba tarde y la página (opaca hasta lj-ready) tardaba
+       ~13 s en verse en un celular. Ahora el autoloader arranca apenas termina de leerse el HTML, sin esperar a los
+       scripts, y la página se muestra a más tardar a los 4 s de empezar a cargar aunque algo falle. -->
+  <script>
+    (function ljShoelaceBoot() {
+      var root = document.documentElement;
+      var reveal = function () { root.classList.add('lj-ready'); };
+      setTimeout(reveal, 4000);
+      var start = function () {
+        import('./vendor/shoelace/utilities/base-path.js?v=202608282255').then(function (m) {
+          m.setBasePath(new URL('./vendor/shoelace/', document.baseURI).href.slice(0, -1));
+          return import('./vendor/shoelace/shoelace-autoloader.js?v=202608282255');
+        }).catch(function (error) { console.warn('[shoelace]', error); reveal(); });
+        // Puerta de carga: se muestra cuando los componentes principales ya están definidos (evita ver menús y
+        // diálogos 'crudos' y saltos de layout). Tope de 2,5 s por si algo falla.
+        var tags = {};
+        document.querySelectorAll('sl-button, sl-input, sl-icon, sl-dialog, sl-dropdown, sl-drawer, sl-spinner, sl-icon-button').forEach(function (n) { tags[n.localName] = true; });
+        var core = Object.keys(tags).map(function (t) { return customElements.whenDefined(t); });
+        Promise.race([Promise.allSettled(core), new Promise(function (r) { setTimeout(r, 2500); })]).then(reveal);
+      };
+      if (document.readyState !== 'loading') { start(); return; }
+      var onState = function () {
+        if (document.readyState === 'loading') return;
+        document.removeEventListener('readystatechange', onState);
+        start();
+      };
+      document.addEventListener('readystatechange', onState);
+    })();
+  </script>
   <title>La Jamonera | Back Office</title>
   <meta name="description" content="Back Office privado de La Jamonera para gestión interna.">
   <meta property="og:type" content="website">
@@ -56,15 +86,6 @@
   <link rel="stylesheet" href="./vendor/shoelace/themes/dark.css?v=202612240159">
   <link rel="stylesheet" href="./CSS/theme.css?v=202612240159">
   <link rel="stylesheet" href="./CSS/utilities.css?v=202612240159">
-  <script type="module">
-    import { setBasePath } from './vendor/shoelace/utilities/base-path.js?v=202608282255';
-    setBasePath(new URL('./vendor/shoelace/', document.baseURI).href.slice(0, -1));
-    import('./vendor/shoelace/shoelace-autoloader.js?v=202608282255');
-    // Puerta de carga: mostramos la página cuando los componentes principales ya están definidos
-    // (evita ver menús/drawers 'crudos' y saltos de layout). Tope de 2,5 s por si algo falla.
-    const ljCore = [...new Set([...document.querySelectorAll('sl-button, sl-input, sl-icon, sl-dialog, sl-dropdown, sl-drawer, sl-spinner, sl-icon-button')].map((n) => n.localName))].map((t) => customElements.whenDefined(t));
-    Promise.race([Promise.allSettled(ljCore), new Promise((r) => setTimeout(r, 2500))]).then(() => document.documentElement.classList.add('lj-ready'));
-  </script>
   <!-- Hojas de los módulos (se usan al abrir un modal, no en el inicio): bajan sin frenar el primer pintado ni los
        scripts (media="print" hasta que llegan). Siguen en su lugar, así que el orden de la cascada no cambia. -->
   <link rel="stylesheet" href="./CSS/legacy/00-base.css?v=202612240159">
