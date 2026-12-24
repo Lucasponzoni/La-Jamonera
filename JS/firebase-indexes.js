@@ -492,6 +492,9 @@
     await db.ref('/').update(stripUndefined(updates));
   };
 
+  // Últimas medidas de ingredientes copiadas al índice en esta sesión (evita reescribirlas en cada guardado).
+  let lastIngredientMeasuresSynced = null;
+
   const syncAfterWrite = async ({ path, value, mode }) => {
     const key = normalizePath(path);
     const freshValue = async () => {
@@ -524,6 +527,18 @@
     if (key === '/ingredientes/config/measures') {
       await setRaw('/ingredientes_index/config/measures', Array.isArray(value) ? value : []);
       await setRaw(`${INDEX_META_PATH}/ingredientes_index`, { updatedAt: Date.now(), version: INDEX_VERSION });
+      return;
+    }
+    if (key === '/ingredientes/config') {
+      // Ingredientes guarda la config entera (medidas incluidas). Sin esta rama el índice quedaba con las medidas
+      // viejas: una medida personalizada desaparecía al recargar y el guardado siguiente la borraba de la base.
+      const currentValue = await freshValue();
+      const measures = Array.isArray(currentValue?.measures) ? currentValue.measures : [];
+      const signature = JSON.stringify(measures);
+      if (signature === lastIngredientMeasuresSynced) return;
+      await setRaw('/ingredientes_index/config/measures', measures);
+      await setRaw(`${INDEX_META_PATH}/ingredientes_index`, { updatedAt: Date.now(), version: INDEX_VERSION });
+      lastIngredientMeasuresSynced = signature;
       return;
     }
     if (key === '/inventario') {
