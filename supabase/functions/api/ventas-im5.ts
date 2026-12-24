@@ -16,6 +16,7 @@ const IM5_BASE_PATH = '/IM5_IMP';
 const IM5_VERSION_DEFAULT = '1.0.502';
 const TZ = 'America/Argentina/Buenos_Aires';
 const PRESUPUESTO_MS = 110_000;        // la función corta a los 150 s
+const POS_HASTA_MS = 115_000;          // pasado esto, el paso del POS queda para la próxima corrida
 const DIAS_RECIENTES = 3;              // en cada corrida se revisan los últimos N días (cambios, anulaciones)
 const MESES_VACIOS_FIN = 6;            // el historial termina tras N meses seguidos sin comprobantes
 const PARALELO_ITEMS = 2;
@@ -398,16 +399,20 @@ export async function runVentas({ modo = 'cron', quien = '' } = {}) {
   } finally {
     await im5.cerrar();
     resumen.llamadas = im5.llamadas;
-    await releaseLock(runId);
   }
 
   // Ventas del POS → Inventario/Producción (si está prendido). Un error acá no marca la sincronización como fallida.
-  if (!error) {
+  // Sigue bajo el candado de la corrida: si no, otra corrida (o «Aplicar» a mano) podía descontar lo mismo a la vez.
+  // Con poco tiempo restante se deja para la próxima corrida: la función se corta a los 150 s y un corte a mitad
+  // del descuento dejaba stock bajado sin registrar.
+  if (!error && Date.now() - t0 > POS_HASTA_MS) resumen.pos = { pospuesto: true };
+  else if (!error) {
     try {
       const pos = await aplicarVentasPos({ cfgVentas: cfg, runId: `pos_${runId}` });
       if (!pos.apagado) resumen.pos = { comprobantes: pos.comprobantes, aplicados: pos.aplicados, sinStock: pos.sinStock, excluidos: pos.excluidos, repartos: pos.repartos, revertidos: pos.revertidos, conflictos: pos.conflictos };
     } catch (e) { console.error('ventas pos', e?.message); resumen.pos = { error: str(e?.message).slice(0, 200) }; }
   }
+  await releaseLock(runId);
   const fin = new Date().toISOString();
   const pendientesItems = await contarSinItems();
   const corrida = { id: runId, inicio: new Date(t0).toISOString(), fin, ms: Date.now() - t0, ok: !error, error, ...resumen, pendientesItems };
@@ -434,12 +439,12 @@ async function contarSinItems() {
   const { count } = await admin.from('im5_comprobantes').select('id', { count: 'exact', head: true }).eq('items_ok', false);
   return count || 0;
 }
-async function tryLock(run) {
+export async function tryLock(run) {
   const { data, error } = await admin.rpc('job_try_lock', { p_job: JOB, p_run: run, p_seconds: 180 });
   if (error) throw new HttpError(500, error.message);
   return data === true;
 }
-async function releaseLock(run) { try { await admin.rpc('job_release', { p_job: JOB, p_run: run }); } catch { /* vence solo */ } }
+export async function releaseLock(run) { try { await admin.rpc('job_release', { p_job: JOB, p_run: run }); } catch { /* vence solo */ } }
 
 // ---------- Avisos por mail ----------
 // Uno al pasar a error y, si sigue fallando, uno cada 24 h. Uno cuando se recupera.

@@ -25,7 +25,7 @@ import {
 import * as gemini from './gemini.ts';
 import { handleAdminUsers } from './admin-users.ts';
 import { runAutoEgresos, refreshInventoryIndex, estadoAutoEgresos, setAutoEgresos } from './egresos.ts';
-import { runVentas, guardarCredenciales, estadoCredenciales, enviarAvisoPrueba } from './ventas-im5.ts';
+import { runVentas, guardarCredenciales, estadoCredenciales, enviarAvisoPrueba, tryLock, releaseLock } from './ventas-im5.ts';
 import { pagosMP, estadoMP, guardarCredMP, guardarClaveNinjaPos } from './mp.ts';
 import { aplicarVentasPos, revertirComprobantePos } from './pos.ts';
 import { cruzar, grabarIm5, cronConciliacion, resolver, candidatos, avisoPrueba, verificarIm5 } from './conciliacion-mp.ts';
@@ -240,7 +240,13 @@ async function route(req: Request, path: string) {
     if (!porCron) { if (simular) await requireVerVentas(req); else await requireAdmin(req); }
     const body = await readBody(req);
     const comprobante = body.comprobante && typeof body.comprobante === 'object' ? body.comprobante : null;
-    const out = await aplicarVentasPos({ simular, desde: str(body.desde), hasta: str(body.hasta), comprobante });
+    // Aplicar de verdad toma el mismo candado que la sincronización (que también aplica): dos a la vez descontaban
+    // el mismo renglón dos veces.
+    const runId = `pos_${Date.now()}`;
+    if (!simular && !(await tryLock(runId))) throw new HttpError(409, 'ocupada');
+    let out;
+    try { out = await aplicarVentasPos({ simular, desde: str(body.desde), hasta: str(body.hasta), comprobante, runId }); }
+    finally { if (!simular) await releaseLock(runId); }
     if (simular && body.detalle !== true) out.detalle = out.detalle.slice(0, 400);
     return { ok: true, ...out };
   }

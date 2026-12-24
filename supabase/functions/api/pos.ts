@@ -105,8 +105,11 @@ export async function aplicarVentasPos({ simular = false, desde = '', hasta = ''
   for (const emp of [...new Set(pendientes.map((c) => c.empresa))]) {
     const ids = pendientes.filter((c) => c.empresa === emp).map((c) => c.id);
     for (let i = 0; i < ids.length; i += 300) {
-      items.push(...await sel(admin.from('im5_items').select('empresa,comprobante_id,orden,cod_articulo,descripcion,cantidad')
-        .eq('empresa', emp).in('comprobante_id', ids.slice(i, i + 300)).order('comprobante_id').order('orden')));
+      // Paginado: 300 comprobantes pueden tener más de 1000 renglones (tope de la API). Sin paginar, los renglones
+      // que quedaban afuera nunca se descontaban (el comprobante quedaba como aplicado con sus otras filas).
+      const tanda = ids.slice(i, i + 300);
+      items.push(...await selTodo(() => admin.from('im5_items').select('empresa,comprobante_id,orden,cod_articulo,descripcion,cantidad')
+        .eq('empresa', emp).in('comprobante_id', tanda).order('comprobante_id').order('orden').order('item_id')));
     }
   }
   const itemsDe = new Map();
@@ -119,8 +122,9 @@ export async function aplicarVentasPos({ simular = false, desde = '', hasta = ''
   const registros = new Map((ingIds.length ? await sel(admin.from('inventario_registros').select('ingrediente_id,stock_unit,infinite_stock').in('ingrediente_id', ingIds)) : []).map((r) => [r.ingrediente_id, r]));
   const lotesDe = new Map();
   for (let i = 0; i < ingIds.length; i += 100) {
-    (await sel(admin.from('inventario_lotes').select('id,ingrediente_id,fecha_ingreso,vencimiento,unidad,disponible,disponible_base,disponible_kg,estado,auto_egreso_state,no_perecedero,lote,factura,orden,created_at,venta_local:raw->ventaLocal')
-      .in('ingrediente_id', ingIds.slice(i, i + 100)).or('disponible.gt.0,disponible_base.gt.0')))
+    const tanda = ingIds.slice(i, i + 100);
+    (await selTodo(() => admin.from('inventario_lotes').select('id,ingrediente_id,fecha_ingreso,vencimiento,unidad,disponible,disponible_base,disponible_kg,estado,auto_egreso_state,no_perecedero,lote,factura,orden,created_at,venta_local:raw->ventaLocal')
+      .in('ingrediente_id', tanda).or('disponible.gt.0,disponible_base.gt.0').order('id')))
       .forEach((l) => {
         if (!lotesDe.has(l.ingrediente_id)) lotesDe.set(l.ingrediente_id, []);
         // Lotes viejos de unidades pueden traer disponible sin disponible_base: se toma el disponible.
@@ -140,7 +144,31 @@ export async function aplicarVentasPos({ simular = false, desde = '', hasta = ''
   }
   const nombres = new Map();
   if (ingIds.length) (await sel(admin.from('ingredientes').select('id,nombre').in('id', ingIds))).forEach((i) => nombres.set(i.id, i.nombre));
+  // Renglones que ya descontó una corrida anterior que se cortó antes de registrar im5_aplicaciones (límite de
+  // 150 s de la función, error al insertar, dos corridas a la vez). El lote ya bajó y el movimiento existe (su id
+  // es fijo): se registran como aplicados con esos movimientos en vez de descontarlos otra vez.
+  const yaMov = new Map(); // `${empresa}_${id}_${orden}|${ingrediente}` → movimientos
+  if (ingIds.length) {
+    const codigos = [...new Set(pendientes.map((c) => `POS ${codigoComp(c)}`))];
+    for (let i = 0; i < codigos.length; i += 200) {
+      const tanda = codigos.slice(i, i + 200);
+      (await selTodo(() => admin.from('movimientos').select('id,lote_id,ingrediente_id,cantidad_base,cantidad_kg,lot_number:datos->>lotNumber')
+        .eq('source', SOURCE).eq('origen', 'productionUsage').in('produccion_id', tanda).order('id')))
+        .forEach((m) => {
+          const k = /^usage_pos_(\d+)_(\d+)_(\d+)_/.exec(str(m.id));
+          if (!k) return;
+          const clave = `${k[1]}_${k[2]}_${k[3]}|${m.ingrediente_id}`;
+          if (!yaMov.has(clave)) yaMov.set(clave, []);
+          yaMov.get(clave).push(m);
+        });
+    }
+  }
   if (recIds.length) (await sel(admin.from('recetas').select('id,raw->>title,raw->>nombreComercial,raw->>imageUrl').in('id', recIds))).forEach((r) => nombres.set(r.id, { titulo: r.title, comercial: r.nombreComercial, img: r.imageUrl }));
+
+  // Expresión de recetas que se venden en mostrador aunque sea reparto. Mal escrita, no corta la corrida: se ignora.
+  let reExcluir = null;
+  try { reExcluir = str(cfg.repartos.excluirRecetas) ? new RegExp(str(cfg.repartos.excluirRecetas), 'i') : null; }
+  catch (e) { log.warn?.(`[pos] excluirRecetas inválida: ${e?.message}`); }
 
   // 4) Asignación renglón por renglón (orden de venta).
   const filas = [];                 // im5_aplicaciones
@@ -185,6 +213,17 @@ export async function aplicarVentasPos({ simular = false, desde = '', hasta = ''
         if ((meta.category === 'unidad' || meta.category === 'paquete' || meta.category === 'otro') && !v.factor && Math.abs(cant - Math.round(cant)) > EPS) {
           marca({ ...destino, cantidad: r4(cant), unidad: reg.stock_unit }, 'excluido', 'se vende por kilo y el stock es por unidad: falta el factor'); continue;
         }
+        const previos = yaMov.get(`${c.empresa}_${c.id}_${it.orden}|${v.ref_id}`);
+        if (previos?.length) {
+          for (const pm of previos) {
+            const qty = num(pm.cantidad_base) / meta.factor;
+            const kg = meta.category === 'peso' ? r4(num(pm.cantidad_base) / 1000) : num(pm.cantidad_kg);
+            marca({ ...destino, lote_id: pm.lote_id, cantidad: r4(qty), unidad: reg.stock_unit, reparto_id: reparto ? 'pendiente' : null }, 'aplicado', `${nomComp}lote ${pm.lot_number || pm.lote_id} (ya descontado)`);
+            if (reparto) reparto.productos.push({ tipo: 'ingrediente', id: v.ref_id, nombre: nombres.get(v.ref_id) || '', qty: roundQty(qty, meta), unidad: reg.stock_unit, qtyKg: kg,
+              alloc: { ingredientId: v.ref_id, entryId: pm.lote_id, lotNumber: str(pm.lot_number), qty: roundQty(qty, meta), unit: reg.stock_unit, qtyKg: kg, expiryDate: '' } });
+          }
+          continue;
+        }
         let pend = cant * meta.factor; // en base (g, ml o unidades)
         const lotes = (lotesDe.get(v.ref_id) || []).filter((l) => l._base > EPS && str(l.fecha_ingreso || '0000') <= c.fecha && (l.no_perecedero || !l.vencimiento || l.vencimiento >= c.fecha)
           && (!soloVentaLocal || l.venta_local === true || str(l.venta_local) === 'true'));
@@ -211,8 +250,7 @@ export async function aplicarVentasPos({ simular = false, desde = '', hasta = ''
         if (pend > EPS) marca({ ...destino, cantidad: r4(pend / meta.factor), unidad: reg.stock_unit }, 'sin_stock', `${nomComp}${soloVentaLocal ? 'materia prima: sin lote de venta local' : (lotes.length ? 'no alcanzó el stock' : 'sin stock disponible')}`);
       } else {
         const destino = { destino: 'produccion', ref_id: v.ref_id };
-        const excl = str(cfg.repartos.excluirRecetas);
-        const recReparto = reparto && !(excl && new RegExp(excl, 'i').test(str(nombres.get(v.ref_id)?.titulo)));
+        const recReparto = reparto && !(reExcluir && reExcluir.test(str(nombres.get(v.ref_id)?.titulo)));
         if (!v.factor && pideFactorKg(it.descripcion) && Math.abs(num(it.cantidad) - Math.round(num(it.cantidad))) <= EPS) {
           marca({ ...destino, cantidad: r4(num(it.cantidad)), unidad: 'unidades' }, 'excluido', 'se vende por unidad: falta el factor (kg por unidad)'); continue;
         }
@@ -305,16 +343,22 @@ export async function aplicarVentasPos({ simular = false, desde = '', hasta = ''
 
 // Comprobantes anulados en IM5 después de aplicados: devuelve lo descontado a cada lote de Inventario y marca
 // las filas como «revertido» (producción: al dejar de contar como «aplicado», el stock vuelve solo).
+// Se parte de los anulados (pocos) y no de las filas aplicadas: esas ya son miles y la API devuelve como mucho 1000
+// por consulta, así que antes sólo se revisaba una parte cualquiera y una anulación podía no revertirse nunca.
 async function revertirAnuladas(runId, log) {
-  const filas = await sel(admin.from('im5_aplicaciones').select('id,empresa,comprobante_id,orden,destino,ref_id,lote_id,cantidad,unidad,reparto_id')
-    .eq('estado', 'aplicado').limit(2000));
-  if (!filas.length) return 0;
-  const comps = new Set();
-  for (let i = 0; i < filas.length; i += 300) {
-    const ids = [...new Set(filas.slice(i, i + 300).map((f) => f.comprobante_id))];
-    (await sel(admin.from('im5_comprobantes').select('empresa,id').in('id', ids).eq('anulada', true))).forEach((c) => comps.add(`${c.empresa}:${c.id}`));
+  const primera = (await sel(admin.from('im5_aplicaciones').select('fecha').eq('estado', 'aplicado').order('fecha').limit(1)))[0]?.fecha;
+  if (!primera) return 0;
+  const anuladas = await selTodo(() => admin.from('im5_comprobantes').select('empresa,id').eq('anulada', true).gte('fecha', primera).order('empresa').order('id'));
+  if (!anuladas.length) return 0;
+  const revertir = [];
+  for (const emp of [...new Set(anuladas.map((c) => c.empresa))]) {
+    const ids = anuladas.filter((c) => c.empresa === emp).map((c) => c.id);
+    for (let i = 0; i < ids.length; i += 300) {
+      const tanda = ids.slice(i, i + 300);
+      revertir.push(...await selTodo(() => admin.from('im5_aplicaciones').select('id,empresa,comprobante_id,orden,destino,ref_id,lote_id,cantidad,unidad,reparto_id')
+        .eq('empresa', emp).in('comprobante_id', tanda).eq('estado', 'aplicado').order('id')));
+    }
   }
-  const revertir = filas.filter((f) => comps.has(`${f.empresa}:${f.comprobante_id}`));
   return revertir.length ? revertirFilas(revertir, runId, log) : 0;
 }
 
