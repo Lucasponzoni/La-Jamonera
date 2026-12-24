@@ -188,9 +188,12 @@
   const summarizeInventoryRecord = (record = {}, ingredientId = '') => {
     const entries = Array.isArray(record.entries) ? record.entries : [];
     const liteEntries = entries.map(summarizeEntryLite).filter((entry) => entry.id);
-    const stockBase = Number.isFinite(Number(record.stockBase))
-      ? Number(record.stockBase)
-      : liteEntries.reduce((sum, entry) => sum + Number(entry.availableBase || 0), 0);
+    // Con lotes, el stock sale de sumar lo disponible de cada uno (igual que recomputeRecordStock de Inventario): las
+    // ventas del POS bajan los lotes del lado del servidor sin tocar stockBase, y el índice mostraba stock atrasado.
+    // Sin lotes se usa el stockBase guardado.
+    const stockBase = liteEntries.length
+      ? liteEntries.reduce((sum, entry) => sum + Number(entry.availableBase || 0), 0)
+      : (Number.isFinite(Number(record.stockBase)) ? Number(record.stockBase) : 0);
     const stockKg = Number.isFinite(Number(record.stockKg))
       ? Number(record.stockKg)
       : liteEntries.reduce((sum, entry) => sum + Number(entry.availableKg || 0), 0);
