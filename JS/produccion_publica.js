@@ -288,6 +288,38 @@
     return normalize(parts[parts.length - 1]);
   };
 
+  const MERMAID_URL = 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js';
+  // La descarga de Mermaid arranca enseguida (sin ejecutar nada); el <script> se inserta recién cuando los datos
+  // ya se ven, y usa esta misma descarga.
+  const preloadMermaid = () => {
+    if (window.mermaid || document.getElementById('la-jamonera-mermaid-preload')) return;
+    const link = document.createElement('link');
+    link.id = 'la-jamonera-mermaid-preload';
+    link.rel = 'preload';
+    link.as = 'script';
+    link.href = MERMAID_URL;
+    document.head.appendChild(link);
+  };
+  // La página se revela cuando el <html> recibe la clase lj-ready (puerta de carga del HTML). Tope por si no llega.
+  const waitForReveal = () => new Promise((resolve) => {
+    const root = document.documentElement;
+    if (root.classList.contains('lj-ready')) { resolve(); return; }
+    const observer = new MutationObserver(() => {
+      if (!root.classList.contains('lj-ready')) return;
+      observer.disconnect();
+      resolve();
+    });
+    observer.observe(root, { attributes: true, attributeFilter: ['class'] });
+    setTimeout(() => { observer.disconnect(); resolve(); }, 3000);
+  });
+  // Deja que el navegador pinte antes de seguir (con tope: en una pestaña en segundo plano rAF no corre).
+  const nextPaint = () => new Promise((resolve) => {
+    let done = false;
+    const finish = () => { if (!done) { done = true; resolve(); } };
+    requestAnimationFrame(() => requestAnimationFrame(finish));
+    setTimeout(finish, 600);
+  });
+
   const ensureMermaid = async () => {
     if (window.mermaid) return true;
     const load = (src, id) => new Promise((resolve) => {
@@ -306,7 +338,7 @@
       setTimeout(() => resolve(Boolean(window.mermaid)), 25000);
       document.head.appendChild(s);
     });
-    const ok = await load('https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js', 'la-jamonera-mermaid-public');
+    const ok = await load(MERMAID_URL, 'la-jamonera-mermaid-public');
     if (!ok || !window.mermaid) return false;
     window.mermaid.initialize(window.LJTraceDiagram?.mermaidConfig?.() || { startOnLoad: false, securityLevel: 'loose', theme: 'base' });
     return true;
@@ -808,8 +840,14 @@
 
     // Los datos ya están armados: se muestran sin esperar al diagrama (Mermaid pesa varios MB y viene de un CDN;
     // con conexión lenta la trazabilidad quedaba oculta detrás del spinner, y para siempre si el CDN no respondía).
+    // Orden: la página se revela, se muestran y pintan los datos, y recién después se ejecuta Mermaid, que ocupa
+    // el procesador varios segundos en un teléfono.
+    const hasDiagram = Boolean(dataNode.querySelector('[data-public-mermaid]'));
+    if (hasDiagram) preloadMermaid();
+    await waitForReveal();
     loadingNode.classList.add('d-none');
     dataNode.classList.remove('d-none');
+    if (hasDiagram) await nextPaint();
 
     const mermaidHost = dataNode.querySelector('[data-public-mermaid]');
     if (mermaidHost) {
