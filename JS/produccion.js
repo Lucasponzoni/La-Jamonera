@@ -7746,7 +7746,9 @@
           }
           if (ev.target.closest('[data-vehicle-delete]')) {
             delete state.reparto.vehicles[id];
-            await persistRepartoStore();
+            // El guardado del Reparto entero no borra los registros que faltan (el vehículo seguía en la base y
+            // volvía a aparecer al reconstruir índices): se elimina por su ruta, igual que las salidas.
+            await window.dbLaJamoneraRest.write(`${REPARTO_PATH}/vehicles/${id}`, null);
             refreshVehiclesManagerList();
           }
         });
