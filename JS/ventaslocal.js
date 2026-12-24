@@ -1420,10 +1420,11 @@
       for (const emp of [...new Set(filas.map((f) => f.empresa))]) {
         const ids = filas.filter((f) => f.empresa === emp).map((f) => f.id);
         for (let i = 0; i < ids.length; i += 200) {
-          const { data, error } = await st.sb.from('im5_items').select('empresa,comprobante_id,orden,cod_articulo,descripcion,cantidad,unidad,precio_con_iva,importe,iva_por')
-            .eq('empresa', emp).in('comprobante_id', ids.slice(i, i + 200)).order('comprobante_id').order('orden');
-          if (error) throw error;
-          items.push(...(data || []));
+          // Paginado: la API devuelve como máximo 1000 filas por consulta. Una tanda de 200 comprobantes con más de
+          // 1000 renglones salía recortada sin aviso (y el total del Excel se informaba como completo).
+          const tanda = ids.slice(i, i + 200);
+          items.push(...await leerTodo(() => st.sb.from('im5_items').select('empresa,comprobante_id,orden,cod_articulo,descripcion,cantidad,unidad,precio_con_iva,importe,iva_por')
+            .eq('empresa', emp).in('comprobante_id', tanda).order('comprobante_id').order('orden').order('item_id')));
         }
       }
       const porId = Object.fromEntries(filas.map((f) => [`${f.empresa}:${f.id}`, f]));
@@ -1750,7 +1751,10 @@
     // Se graba exactamente lo que mostró la vista previa.
     const claves = (st.conc.previa?.tarjetas || []).map((t) => t.clave).filter(Boolean);
     if (!claves.length) return;
-    const btn = $('vcConfirmar'); btn.loading = true;
+    const btn = $('vcConfirmar');
+    // Un segundo clic mientras IM5 responde mandaba otra vez la misma grabación.
+    if (btn.loading) return;
+    btn.loading = true;
     try {
       const res = await window.laJamoneraProxy.postJson('/conciliacion/grabar', { claves, confirmar: true });
       const out = await res.json().catch(() => ({}));
