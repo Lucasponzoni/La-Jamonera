@@ -6859,6 +6859,7 @@
       renderDispatchMain();
       await openIosSwal({ title: 'Importación procesada', html: '<p>Se generaron los repartos con la lógica de trazabilidad disponible y faltantes forzados sin trazabilidad.</p>', icon: 'success' });
     } catch (error) {
+      await discardUnsavedDispatchChanges();
       Swal.close();
       const errText = normalizeValue(error?.message);
       if (errText.startsWith('conflict_pending_ingredient')) {
@@ -6874,6 +6875,16 @@
         return;
       }
       await openIosSwal({ title: 'No se pudo procesar', html: '<p>Ocurrió un error al procesar el XLSX.</p>', icon: 'error' });
+    }
+  };
+  // El proceso del XLSX descuenta inventario y arma repartos en memoria fila por fila: si se corta a mitad (conflicto o
+  // error) esos cambios quedaban y los escribía el siguiente guardado. Se vuelve a leer todo desde la base.
+  const discardUnsavedDispatchChanges = async () => {
+    try {
+      ['/inventario', '/inventario_index', REPARTO_PATH, '/reparto_index'].forEach((path) => window.dbLaJamoneraRest.clearCache?.(path));
+      await refreshData({ silent: true });
+    } catch (error) {
+      console.warn('[Producción] No se pudo recargar el estado después del error.', error);
     }
   };
   const resolveDispatchXlsxConflictsNow = async ({ draft, rowId = '', conflictType = 'ingredient', ingredientId = '', resolutionType = 'sold_counter' } = {}) => {
@@ -6961,6 +6972,7 @@
         icon: 'success'
       });
     } catch (error) {
+      await discardUnsavedDispatchChanges();
       Swal.close();
       await openIosSwal({ title: 'No se pudo resolver', html: '<p>Ocurrió un error al resolver el conflicto de vencido.</p>', icon: 'error' });
     }
