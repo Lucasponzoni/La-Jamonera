@@ -259,6 +259,9 @@
       updatedAt: Date.now(),
       source: '/inventario',
       config: {
+        // Toda la configuración (fórmulas de adobo, tablas de desposte, etc.), no sólo cuatro claves: Inventario la
+        // lee de este índice y la vuelve a guardar entera, así que lo que faltara acá se borraba de la config real.
+        ...safeObject(source.config),
         globalLowThresholdKg: source.config?.globalLowThresholdKg ?? null,
         globalLowThresholdUnits: source.config?.globalLowThresholdUnits ?? null,
         expiringSoonDays: source.config?.expiringSoonDays ?? null,
@@ -587,13 +590,16 @@
     }
   };
 
+  // Lectura estricta: si una colección no se puede leer NO se reconstruye nada. Antes el error se convertía en {} y
+  // se escribía un índice vacío: los listados quedaban en cero y el guardado siguiente pisaba datos reales.
   const readSafe = async (path, fallback = {}) => {
+    let value;
     try {
-      const value = await window.dbLaJamoneraRest.read(path);
-      return value == null ? fallback : value;
+      value = await window.dbLaJamoneraRest.read(path);
     } catch (error) {
-      return fallback;
+      throw new Error(`No se pudo leer ${path} (${error?.message || error}). No se modificó ningún índice: reintentá.`);
     }
+    return value == null ? fallback : value;
   };
 
   const rebuildAll = async ({ log = () => {} } = {}) => {
