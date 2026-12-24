@@ -148,6 +148,13 @@
   });
 
   const getCurrentDate = () => datePicker?.selectedDates?.[0] || new Date();
+  // Fecha (rama aaaa/mm/dd) del análisis que se está editando.
+  const getEditingDate = () => {
+    const original = state.editingOriginal;
+    if (!state.editingId || !original?.year || !original?.month || !original?.day) return null;
+    const date = new Date(Number(original.year), Number(original.month) - 1, Number(original.day));
+    return Number.isNaN(date.getTime()) ? null : date;
+  };
 
   const fileIcon = (file) => {
     const n = normalizeLower(file?.name || file?.filename || '');
@@ -387,6 +394,8 @@
 
   // ── draft ──────────────────────────────────────────────────────────────────
   const saveDraft = () => {
+    // El borrador es del análisis NUEVO: mientras se edita uno existente no se toca.
+    if (state.editingId) return;
     try {
       localStorage.setItem(DRAFT_KEY, JSON.stringify({
         html:         analisisEditor?.innerHTML || '',
@@ -622,9 +631,11 @@ REGLAS:
       return;
     }
 
-    const date      = getCurrentDate();
+    // Al editar sin selector de fecha disponible se conserva la fecha del análisis (nunca "hoy").
+    const date      = (!datePicker && getEditingDate()) || getCurrentDate();
     const { year, month, day } = getDateParts(date);
     const recordId  = state.editingId || makeId('aqr');
+    const wasEditing = Boolean(state.editingId);
 
     Swal.fire({
       title: 'Guardando análisis...',
@@ -678,7 +689,10 @@ REGLAS:
       });
 
       if (state.editingOriginalPath && state.editingOriginalPath !== basePath) {
-        await window.dbLaJamoneraRest.write(state.editingOriginalPath, null);
+        // El análisis cambió de fecha. En Supabase el registro se guarda por id: la escritura de arriba ya lo mudó de
+        // día, y escribir null en la ruta vieja lo borra POR ID (se perdía el análisis recién guardado). La copia
+        // vieja sólo existe, y sólo hay que borrarla, en el backend anterior (un registro por ruta).
+        if (window.LJ_BACKEND !== 'supabase') await window.dbLaJamoneraRest.write(state.editingOriginalPath, null);
         await window.dbLaJamoneraRest.write(`/analisis_quimicos_index/${state.editingOriginal.year}/${state.editingOriginal.month}/${state.editingOriginal.day}/${recordId}`, null);
       }
 
@@ -690,10 +704,10 @@ REGLAS:
       if (analisisSampleId) analisisSampleId.value = '';
       if (analisisImportanceRange) { analisisImportanceRange.value = '50'; updateImportanceLabel(); }
       selectAnalysisType('');
-      updatePreview(); clearDraft();
-      state.editingId = null;
-      state.editingOriginal = null;
-      state.editingOriginalPath = null;
+      updatePreview();
+      // El borrador guardado es el del análisis nuevo: una edición no lo descarta.
+      if (!wasEditing) clearDraft();
+      finishEditing();
 
       await loadRecordsBoard();
       renderLabSelect();
@@ -938,6 +952,12 @@ REGLAS:
 
     LJModal.open(analisisModal);
     await new Promise((res) => setTimeout(res, 400));
+    // La carga propia del formulario (usuarios, laboratorios) arranca al abrirlo: si terminaba después de llenar los
+    // campos, vaciaba el laboratorio del análisis que se está editando.
+    if (initialLoadPromise) await initialLoadPromise.catch(() => {});
+    // El formulario muestra la fecha del análisis. Antes quedaba la de hoy y, al guardar, cambiaba de día sin pedirlo.
+    const originalDate = getEditingDate();
+    if (datePicker && originalDate) datePicker.setDate(originalDate, false);
 
     if (analisisEditor)         analisisEditor.innerHTML = full.html || '';
     if (analisisObservations)   analisisObservations.value = full.observations || '';
@@ -1200,9 +1220,7 @@ REGLAS:
 
   saveAnalisisBtn?.addEventListener('click', saveAnalisis);
 
-  clearAnalisisBtn?.addEventListener('click', async () => {
-    const ok = await openSwal({ title: 'Borrar todo', html: '<p>¿Borrar el análisis en progreso?</p>', icon: 'warning', showCancelButton: true, confirmButtonText: 'Borrar', cancelButtonText: 'Cancelar' });
-    if (!ok.isConfirmed) return;
+  const resetAnalisisForm = () => {
     if (analisisEditor)         analisisEditor.innerHTML = '';
     if (analisisObservations)   analisisObservations.value = '';
     if (analisisSampleId)       analisisSampleId.value = '';
@@ -1212,10 +1230,36 @@ REGLAS:
     renderAttachments();
     selectAnalysisType('');
     renderLabSelect();
-    updatePreview(); clearDraft();
+    updatePreview();
+  };
+
+  // Termina la edición en curso (guardada o descartada). Devuelve true si había una.
+  function finishEditing() {
+    const wasEditing = Boolean(state.editingId);
     state.editingId = null;
     state.editingOriginal = null;
     state.editingOriginalPath = null;
+    // El selector vuelve a hoy para que el próximo análisis nuevo no herede la fecha del que se editó.
+    if (wasEditing && datePicker) datePicker.setDate(new Date(), false);
+    return wasEditing;
+  }
+
+  clearAnalisisBtn?.addEventListener('click', async () => {
+    const ok = await openSwal({ title: 'Borrar todo', html: '<p>¿Borrar el análisis en progreso?</p>', icon: 'warning', showCancelButton: true, confirmButtonText: 'Borrar', cancelButtonText: 'Cancelar' });
+    if (!ok.isConfirmed) return;
+    resetAnalisisForm();
+    // Descartar una edición vuelve a mostrar el análisis en el tablero y no toca el borrador del análisis nuevo.
+    if (finishEditing()) loadRecordsBoard();
+    else clearDraft();
+  });
+
+  // Cerrar el formulario sin guardar descarta la edición. Antes quedaba "editando" en memoria: el formulario seguía
+  // con el análisis viejo y el siguiente «Nuevo análisis» se guardaba encima de ese registro.
+  LJModal.on(analisisModal, 'hide', () => {
+    if (!state.editingId) return;
+    resetAnalisisForm();
+    finishEditing();
+    loadRecordsBoard();
   });
 
   analisisFormatIABtn?.addEventListener('click', formatWithIA);
