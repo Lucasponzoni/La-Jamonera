@@ -131,8 +131,9 @@
     window.laJamoneraReady.then(async (user) => {
       const hash = new URLSearchParams(location.hash.replace(/^#/, ''));
       const query = new URLSearchParams(location.search);
-      const type = hash.get('type') || query.get('type');
-      if (hash.get('error_description')) {
+      // El hash ya puede venir vacío: Supabase lo limpia al tomar la sesión del link. El tipo lo guardó login.html.
+      const type = hash.get('type') || query.get('type') || window.ljAuthLink?.type || '';
+      if (hash.get('error_description') || window.ljAuthLink?.error) {
         setHeading('El link venció o ya se usó', 'Pedí uno nuevo con "¿Olvidaste tu contraseña?" o al administrador.');
         return;
       }
@@ -145,6 +146,8 @@
 
   loginForm.addEventListener('submit', async (event) => {
     event.preventDefault();
+    // Enter en un campo reenviaba el formulario aunque el botón estuviera deshabilitado.
+    if (loginCard.classList.contains('is-loading')) return;
     setLoading(true);
 
     const email = normalizeEmail(usernameInput.value);
@@ -166,14 +169,14 @@
       window.location.replace('./index.html');
     } catch (error) {
       console.error('[login] Firebase Auth fallo:', error);
-      showError('Datos invalidos', 'Revisa usuario y contrasena para continuar.');
+      // Sin conexión no es un error de usuario o contraseña.
+      if (navigator.onLine === false || /failed to fetch|networkerror|load failed|no se pudo cargar supabase/i.test(String(error?.message || ''))) {
+        showError('Sin conexión', 'No se pudo conectar con el servidor. Revisá internet y volvé a intentar.');
+      } else {
+        showError('Datos invalidos', 'Revisa usuario y contrasena para continuar.');
+      }
     } finally {
       setLoading(false);
     }
   });
 })();
-
-// CORS FALLBACK CONFIG
-const TRACE_BASE_URL = 'https://lucasponzoni.github.io/La-Jamonera/';
-const CORS_PROXY_URL = 'https://proxy.cors.sh/';
-const CORS_PROXY_KEY = 'live_36d58f4c13cb7d838833506e8f6450623bf2605859ac089fa008cfeddd29d8dd';

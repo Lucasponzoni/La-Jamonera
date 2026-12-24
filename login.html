@@ -7,6 +7,15 @@
   <script>
     (function earlyLoginGuard() {
       const SESSION_KEY = 'laJamoneraSession';
+      // Tipo de link (invitación / recuperación) y error que trae la URL. Se guardan acá porque el SDK de Supabase
+      // limpia el hash al iniciar la sesión, antes de que login.js llegue a leerlo.
+      try {
+        const linkHash = new URLSearchParams(location.hash.replace(/^#/, ''));
+        const linkQuery = new URLSearchParams(location.search);
+        window.ljAuthLink = { type: linkHash.get('type') || linkQuery.get('type') || '', error: linkHash.get('error_description') || '' };
+      } catch (error) {
+        window.ljAuthLink = { type: '', error: '' };
+      }
       // Links de invitación / recuperación y cambio obligatorio de contraseña: quedarse en el login.
       if (/[?&]cambiar=1/.test(location.search) || /(access_token|type=|error_description)/.test(location.hash) || /[?&](code|type)=/.test(location.search)) {
         document.documentElement.classList.add('auth-ok');
