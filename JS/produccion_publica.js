@@ -302,6 +302,8 @@
       s.async = true;
       s.onload = () => resolve(true);
       s.onerror = () => resolve(false);
+      // Si el CDN no contesta no se espera para siempre: se avisa que el diagrama no se pudo cargar.
+      setTimeout(() => resolve(Boolean(window.mermaid)), 25000);
       document.head.appendChild(s);
     });
     const ok = await load('https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js', 'la-jamonera-mermaid-public');
@@ -570,7 +572,7 @@
 
   const openWithMainViewer = async (urls, title) => {
     const cleanUrls = Array.isArray(urls)
-      ? urls.map((url) => normalize(url)).filter(Boolean)
+      ? urls.map((url) => normalize(url)).filter((url) => url && !/^\s*(javascript|vbscript|data:text\/html)/i.test(url))
       : [];
     if (!cleanUrls.length) return;
     const viewer = ensureLocalImageViewer();
@@ -740,7 +742,7 @@
               <h6><i class="fa-solid fa-box-open"></i> ${escapeHtml(group.sourceIngredientName || item?.ingredientName || item?.ingredientId || 'Ingrediente')}</h6>
               ${group.plans.some((plan) => plan.isSubstitute && getIngredientPlanUsedQty(plan) > 0.0001) ? `<small><i class="fa-solid fa-list"></i> Desglose de cortes usados: ${escapeHtml(group.plans.filter((plan) => plan.isSubstitute && getIngredientPlanUsedQty(plan) > 0.0001).map((plan) => plan.ingredientName).join(' + ') || '-')}</small>` : ''}
               ${hasInfiniteStock ? `<small><i class="fa-solid fa-infinity"></i> ${group.plans.every(esAgua) ? 'Marca, lote y vencimiento: no aplica' : (group.plans.some((plan) => plan?.compraLocal) ? 'Comercio local (consumidor final)' : 'Stock infinito sin trazabilidad')}</small>` : ''}
-              <small>Cantidad usada: ${formatCompactQty(totalUsedQty, item?.unit || item?.ingredientUnit || '')}</small>
+              <small>Cantidad usada: ${escapeHtml(formatCompactQty(totalUsedQty, item?.unit || item?.ingredientUnit || ''))}</small>
               <small> - RNE proveedor: <strong>${escapeHtml(getTraceRneDisplay(providerRneSummary))}</strong></small>
               ${normalize(providerRneSummary.observations) ? `<small> - Obs. RNE: <strong>${escapeHtml(providerRneSummary.observations)}</strong></small>` : ''}
             </div>
@@ -803,6 +805,11 @@
         await openWithMainViewer(urls, 'Adjuntos');
       });
     });
+
+    // Los datos ya están armados: se muestran sin esperar al diagrama (Mermaid pesa varios MB y viene de un CDN;
+    // con conexión lenta la trazabilidad quedaba oculta detrás del spinner, y para siempre si el CDN no respondía).
+    loadingNode.classList.add('d-none');
+    dataNode.classList.remove('d-none');
 
     const mermaidHost = dataNode.querySelector('[data-public-mermaid]');
     if (mermaidHost) {
