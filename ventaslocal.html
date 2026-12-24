@@ -702,7 +702,8 @@
   <script src="./JS/ui/lazy-libs.js?v=202612240159"></script>
   <script src="https://cdn.jsdelivr.net/npm/flatpickr@4.6.13/dist/flatpickr.min.js" integrity="sha384-5JqMv4L/Xa0hfvtF06qboNdhvuYXUku9ZrhZh3bSk8VXF0A/RuSLHpLsSV9Zqhl6" crossorigin="anonymous"></script>
   <script src="https://cdn.jsdelivr.net/npm/flatpickr@4.6.13/dist/l10n/es.js" integrity="sha384-j/aEP2b+3OKmGqank2qCSosSrlrF9jpIpdgApXq2ryJYBpLSbEi63/PDdL+rKmcQ" crossorigin="anonymous"></script>
-  <script src="./vendor/echarts/echarts.min.js?v=202612240159"></script>
+  <!-- ECharts (1 MB) se pide recién al abrir «Gráficos» (JS/ui/lazy-libs.js); acá sólo se adelanta la descarga, sin bloquear. -->
+  <link rel="preload" as="script" href="./vendor/echarts/echarts.min.js?v=202612240159" fetchpriority="low" data-lj-lib="echarts">
   <script src="./JS/ui/forms.js?v=202612240159"></script>
   <script src="./JS/ui/theme.js?v=202612240159"></script>
   <script src="./JS/ui/modal.js?v=202612240159"></script>

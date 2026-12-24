@@ -287,6 +287,12 @@
   function pintarGraficos() {
     const r = st.resumen;
     if (!r || !graficosVisibles()) { st.graficosPendientes = true; return; }
+    // ECharts se baja recién la primera vez que se muestran los gráficos (la pestaña de entrada es Comprobantes).
+    if (!window.echarts) {
+      st.graficosPendientes = true;
+      window.ljLib?.('echarts').then((ok) => { if (ok) pintarGraficos(); else notify('error', 'Gráficos', 'No se pudo cargar la librería de gráficos.'); });
+      return;
+    }
     st.graficosPendientes = false;
     const c = st.comparar ? st.resumenComp : null;
     const P = PALETA();
