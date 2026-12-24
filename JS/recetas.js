@@ -4278,20 +4278,32 @@ Datos receta: ${JSON.stringify({ title, ingredients })}`
       customClass: { popup: 'ios-alert ingredientes-alert', title: 'ios-alert-title', htmlContainer: 'ios-alert-text' }
     });
 
+    // Si el guardado falla se deshace el cambio en memoria. Antes una receta NUEVA quedaba «fantasma» en la lista y,
+    // al reintentar, se generaba otro id: terminaban guardadas dos recetas iguales.
+    let undoSave = null;
     try {
       const payload = await collectEditorPayload();
-      const id = state.activeRecipeId || makeId('rec');
+      // Al reintentar una receta nueva se reusa el mismo id (por si el primer intento llegó a guardarse a medias).
+      const id = state.activeRecipeId || state.pendingNewRecipeId || makeId('rec');
+      const existed = Object.prototype.hasOwnProperty.call(state.recetas, id);
       const prev = state.recetas[id] || {};
       const activeGroupId = normalizeValue(state.activeRecipeGroupId) && state.activeRecipeGroupId !== 'all' ? state.activeRecipeGroupId : '';
       const recipeGroupId = normalizeValue(prev.recipeGroupId || activeGroupId);
+      undoSave = () => {
+        if (existed) state.recetas[id] = prev;
+        else { delete state.recetas[id]; state.pendingNewRecipeId = id; }
+      };
       state.recetas[id] = { ...prev, id, ...payload, recipeGroupId, createdAt: prev.createdAt || Date.now(), updatedAt: Date.now() };
       await persistRecetas({ preferStateId: id });
+      undoSave = null;
+      state.pendingNewRecipeId = '';
       state.selectedRecipeId = id;
       state.resumeEditor = null;
       state.editorDirty = false;
       renderRecetas();
       setView('list');
     } catch (error) {
+      undoSave?.();
       Swal.close();
       await openIosSwal({ title: 'Revisá los datos', html: `<p>${error.message || 'No se pudo guardar la receta.'}</p>`, icon: 'warning', confirmButtonText: 'Entendido' });
       return;
@@ -4340,7 +4352,10 @@ Datos receta: ${JSON.stringify({ title, ingredients })}`
     renderRecetas();
   });
 
-  createRecipeBtn?.addEventListener('click', () => renderEditor());
+  createRecipeBtn?.addEventListener('click', () => {
+    state.pendingNewRecipeId = ''; // receta nueva de verdad: no reusar el id de un intento anterior
+    renderEditor();
+  });
   emptyCreateRecipeBtn?.addEventListener('click', () => renderEditor());
 
   recetasData?.addEventListener('click', async (event) => {
