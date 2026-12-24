@@ -819,7 +819,7 @@
   };
   const updateEntryMovement = (entry, movement) => {
     const next = { ...entry };
-    next.movementHistory = Array.isArray(next.movementHistory) ? next.movementHistory : [];
+    next.movementHistory = Array.isArray(next.movementHistory) ? [...next.movementHistory] : [];
     next.movementHistory.unshift(movement);
     return next;
   };
@@ -835,8 +835,10 @@
     return 0;
   };
   const applyPlanOnInventory = (inventorySource, plan, productionId, productionDate, mode = 'consume') => {
-    const inventoryNext = safeObject(inventorySource);
-    inventoryNext.items = safeObject(inventoryNext.items);
+    // Copia: antes se modificaba el inventario en memoria aunque después el guardado fallara o se cancelara
+    // (stock «fantasma» que el siguiente guardado escribía en la base).
+    const inventoryNext = { ...safeObject(inventorySource) };
+    inventoryNext.items = { ...safeObject(inventoryNext.items) };
     const ingredientPlans = Array.isArray(plan?.ingredientPlans) ? plan.ingredientPlans : [];
     const safeProductionId = normalizeValue(productionId);
     const safeProductionDate = normalizeValue(productionDate) || toIsoDate();
@@ -947,11 +949,16 @@
     });
     return [...ids];
   };
+  // strict: si la lectura de algún ingrediente falla se corta con un error. Lo usan los guardados: con la lectura
+  // fallida quedaba la copia vieja en memoria y se descontaba sobre ella, pisando lo que otro usuario había
+  // consumido o ingresado mientras tanto.
   const ensureInventoryDetailsForIds = async (ids = [], options = {}) => {
     const force = Boolean(options.force);
+    const strict = Boolean(options.strict);
     const uniqueIds = [...new Set((Array.isArray(ids) ? ids : []).map(normalizeValue).filter(Boolean))];
     if (!uniqueIds.length) return;
     await window.laJamoneraReady;
+    const readErrors = [];
     await Promise.all(uniqueIds.map(async (ingredientId) => {
       const current = safeObject(state.inventario.items?.[ingredientId]);
       const hasEntries = Array.isArray(current.entries);
@@ -969,8 +976,12 @@
         }
       } catch (error) {
         failedInventoryDetailIds.add(ingredientId);
+        readErrors.push(ingredientId);
       }
     }));
+    if (strict && readErrors.length) {
+      throw new Error(`No se pudo leer el inventario actualizado de ${readErrors.length} ingrediente(s); no se guardó nada. Revisá la conexión y probá de nuevo.`);
+    }
   };
   const ensureInventoryDetailsForRecipe = async (recipe = {}, options = {}) => {
     await ensureInventoryDetailsForIds(getRecipeIngredientIds(recipe), options);
@@ -6696,7 +6707,7 @@
         (Array.isArray(row.mappedIngredients) ? row.mappedIngredients : [])
           .map((item) => normalizeValue(item.id))
           .filter(Boolean)))];
-      await ensureInventoryDetailsForIds(ingredientRowsToLoad, { force: true });
+      await ensureInventoryDetailsForIds(ingredientRowsToLoad, { force: true, strict: true });
       const byDispatch = {};
       rows.forEach((row) => {
         const key = `${normalizeValue(row.invoiceDate || toIsoDate())}__${normalizeValue(row.invoiceNumber)}__${normalizeValue(row.clientId || row.clientName)}`;
@@ -6858,7 +6869,7 @@
       await ensureInventoryDetailsForIds(rows.flatMap((row) =>
         (Array.isArray(row.mappedIngredients) ? row.mappedIngredients : [])
           .map((item) => normalizeValue(item.id))
-          .filter(Boolean)), { force: true });
+          .filter(Boolean)), { force: true, strict: true });
       for (const row of rows) {
         const dispatchDate = normalizeDispatchDateToken(row.invoiceDate) || toIsoDate();
         const mappedIngredients = Array.isArray(row.mappedIngredients) ? row.mappedIngredients : [];
@@ -7840,7 +7851,7 @@
         await openIosSwal({ title: 'Producción eliminada', html: `<p>Se eliminó ${productionId} (lote antiguo).</p>`, icon: 'success', confirmButtonText: 'Entendido' });
         return true;
       }
-      await ensureInventoryDetailsForIds(getInventoryIdsFromPlans({ ingredientPlans: registro.lots || [] }), { force: true });
+      await ensureInventoryDetailsForIds(getInventoryIdsFromPlans({ ingredientPlans: registro.lots || [] }), { force: true, strict: true });
       const latestInventory = safeObject(state.inventario);
       const restored = applyPlanOnInventory(latestInventory, { ingredientPlans: registro.lots || [] }, productionId, registro.productionDate, 'restore');
       const registros = deepClone(state.registros);
@@ -7862,8 +7873,10 @@
       await openIosSwal({ title: 'Producción eliminada', html: `<p>Se eliminó ${productionId} y se restauró el stock.</p>`, icon: 'success', confirmButtonText: 'Entendido' });
       return true;
     } catch (error) {
+      console.error('[Producción] Falló al eliminar la producción:', error);
       if (Swal.isVisible()) Swal.close();
-      await openIosSwal({ title: 'No se pudo eliminar', html: '<p>Ocurrió un error restaurando stock. Intentá nuevamente.</p>', icon: 'error' });
+      // Reintentar es seguro: la devolución de stock sólo toma los consumos que todavía tengan este ID.
+      await openIosSwal({ title: 'No se pudo eliminar', html: `<p>Ocurrió un error restaurando stock. Intentá nuevamente.</p>${error?.message ? `<p class="text-muted" style="font-size:.85rem"><strong>Detalle:</strong> ${escapeHtml(error.message)}</p>` : ''}`, icon: 'error' });
       return false;
     }
   };
@@ -9824,7 +9837,12 @@
     });
     prepareThumbLoaders('.js-produccion-head-photo, .js-produccion-user-photo');
     const confirmProduction = async (opts = {}) => {
-      await ensureInventoryDetailsForRecipe(recipe, { force: true });
+      try {
+        await ensureInventoryDetailsForRecipe(recipe, { force: true, strict: true });
+      } catch (error) {
+        await openIosSwal({ title: 'No se pudo confirmar', html: `<p>${escapeHtml(error?.message || 'No se pudo leer el inventario actualizado.')}</p>`, icon: 'error', confirmButtonText: 'Entendido' });
+        return;
+      }
       const qty = parsePositive(qtyInput.value, 0.1);
       const date = normalizeValue(dateInput.value) || toIsoDate();
       const revalidated = buildPlanForRecipe(recipe, qty, date, { sinTrazabilidad: state.sinTrazabilidad, skipTraceIngredients: state.skipTraceIngredients, loteAntiguo: state.loteAntiguo });
@@ -10080,17 +10098,40 @@
           htmlContainer: 'ios-alert-text'
         }
       });
+      // Hasta guardar el registro de la producción, un error deja todo como estaba (se devuelve el stock si ya se
+      // había descontado). Después de guardarlo la producción YA existe: un error en los pasos siguientes se avisa
+      // como advertencia; antes se mostraba «No se pudo confirmar» y al reintentar se duplicaba la producción y el
+      // descuento de stock.
+      let productionId = '';
+      let inventoryTouched = false;
+      let registroSaved = false;
+      let inventarioNext = null;
       try {
+        // La secuencia se lee del servidor (no de la caché de 45 s) y se saltea cualquier ID que ya exista: dos
+        // usuarios confirmando a la vez obtenían el mismo ID y la segunda producción pisaba a la primera.
+        window.dbLaJamoneraRest.clearCache?.(SEQUENCE_PATH);
         const sequence = Number(await window.dbLaJamoneraRest.read(SEQUENCE_PATH)) || 0;
-        const nextSequence = sequence + 1;
+        let nextSequence = sequence + 1;
         const dateToken = formatIsoToDmyCompact(date);
         const prefix = normalizeValue(state.config.idConfig?.prefix) || 'PROD-LJ';
-        const productionId = `${prefix}-${dateToken}-${String(nextSequence).padStart(4, '0')}`;
+        const buildProductionId = (seq) => `${prefix}-${dateToken}-${String(seq).padStart(4, '0')}`;
+        for (let attempt = 0; attempt < 25; attempt += 1) {
+          const candidate = buildProductionId(nextSequence);
+          let taken = Boolean(state.registros?.[candidate]);
+          if (!taken) {
+            window.dbLaJamoneraRest.clearCache?.(`${REGISTROS_PATH}/${candidate}`);
+            const existing = await window.dbLaJamoneraRest.read(`${REGISTROS_PATH}/${candidate}`);
+            taken = Boolean(existing && typeof existing === 'object' && Object.keys(existing).length);
+          }
+          if (!taken) break;
+          nextSequence += 1;
+        }
+        productionId = buildProductionId(nextSequence);
         const observations = normalizeValue(nodes.editor.querySelector('#produccionObsInput')?.value);
         // Lote antiguo (retroactivo): NO toca inventario. No descuenta stock ni
         // aplica resoluciones de vencidos. inventarioNext queda sin cambios.
         const inventoryWithResolutions = state.loteAntiguo ? state.inventario : applyPendingExpiryActionsOnInventory(state.inventario);
-        const inventarioNext = state.loteAntiguo ? state.inventario : applyPlanOnInventory(inventoryWithResolutions, revalidated, productionId, date, 'consume');
+        inventarioNext = state.loteAntiguo ? state.inventario : applyPlanOnInventory(inventoryWithResolutions, revalidated, productionId, date, 'consume');
         const packagingMeta = getRecipePackagingMeta(recipe, date);
         const agingDaysAtProduction = Number(packagingMeta.agingDays || 0);
         const recipeRnpa = safeObject(recipe.rnpa);
@@ -10182,14 +10223,29 @@
         // `revalidated` es el plan validado que se acaba de aplicar sobre
         // inventarioNext (líneas arriba). Antes se referenciaba `plan` que no
         // existía en este scope y causaba ReferenceError al confirmar.
-        if (!state.loteAntiguo) {
+        const wasLoteAntiguo = Boolean(state.loteAntiguo);
+        if (!wasLoteAntiguo) {
           // Sólo producción normal escribe inventario (descuento de ingredientes).
+          inventoryTouched = true;
           await writeInventoryRecordsForPlans(inventarioNext, revalidated);
         }
         await window.dbLaJamoneraRest.write(SEQUENCE_PATH, nextSequence);
         await window.dbLaJamoneraRest.write(`${REGISTROS_PATH}/${productionId}`, registro);
-        await publishPublicTrace(registro);
-        if (!state.loteAntiguo) {
+        registroSaved = true;
+        state.registros = { ...safeObject(state.registros), [productionId]: { ...registro, __detailLoaded: true } };
+        state.pendingExpiryActions = {};
+        // Desde acá la producción ya está guardada: cada paso que falle se junta y se avisa, sin cortar el resto.
+        const followUpErrors = [];
+        const followUp = async (label, task) => {
+          try {
+            await task();
+          } catch (stepError) {
+            console.error(`[Producción] ${label}:`, stepError);
+            followUpErrors.push(label);
+          }
+        };
+        await followUp('trazabilidad pública (QR)', () => publishPublicTrace(registro));
+        if (!wasLoteAntiguo) {
           // Sólo producción normal registra el ingreso en el stock del producto.
           appendRecipeMovement(recipe.id, {
             id: `ing_${productionId}`,
@@ -10201,30 +10257,55 @@
             label: 'Producción confirmada',
             date
           });
-          await window.dbLaJamoneraRest.write(`${REPARTO_PATH}/productIndex/${recipe.id}`, stripUndefinedDeep(safeObject(state.reparto?.productIndex?.[recipe.id])));
+          await followUp('stock del producto elaborado', () => window.dbLaJamoneraRest.write(`${REPARTO_PATH}/productIndex/${recipe.id}`, stripUndefinedDeep(safeObject(state.reparto?.productIndex?.[recipe.id]))));
         }
-        await appendAudit({ action: state.loteAntiguo ? 'produccion_lote_antiguo' : 'produccion_confirmada', productionId, before: null, after: registro, reason: state.loteAntiguo ? 'produccion retroactiva (lote antiguo)' : 'confirmacion final' });
-        if (!state.loteAntiguo) {
+        await followUp('auditoría', () => appendAudit({ action: wasLoteAntiguo ? 'produccion_lote_antiguo' : 'produccion_confirmada', productionId, before: null, after: registro, reason: wasLoteAntiguo ? 'produccion retroactiva (lote antiguo)' : 'confirmacion final' }));
+        if (!wasLoteAntiguo) {
           state.config.lastProductionByRecipe[recipe.id] = nowTs();
-          await persistConfig();
-          await releaseReservation('confirmed');
-          await discardDraft();
+          await followUp('configuración', () => persistConfig());
+          await followUp('liberar la reserva de stock', () => releaseReservation('confirmed'));
+          await followUp('borrar el borrador', () => discardDraft());
         }
-        state.pendingExpiryActions = {};
         state.loteAntiguo = false;
-        await refreshData();
+        // Producción terminada: el editor deja de estar activo (si no, al cerrar el modal se guardaba un borrador
+        // «fantasma» de la producción ya confirmada).
+        state.activeRecipeId = '';
+        state.editorMode = 'produce';
+        state.activeDraftId = '';
+        await followUp('actualizar la pantalla', () => refreshData());
         renderList();
         Swal.close();
-        await openIosSwal({ title: 'Producción guardada', html: `<p>ID generado: <strong>${productionId}</strong></p>`, icon: 'success', confirmButtonText: 'Genial' });
+        const warningHtml = followUpErrors.length
+          ? `<p class="text-muted" style="font-size:.85rem">La producción quedó guardada, pero no se pudo completar: ${escapeHtml(followUpErrors.join(', '))}. No la cargues de nuevo; recargá la página para ver los datos al día.</p>`
+          : '';
+        await openIosSwal({ title: 'Producción guardada', html: `<p>ID generado: <strong>${escapeHtml(productionId)}</strong></p>${warningHtml}`, icon: followUpErrors.length ? 'warning' : 'success', confirmButtonText: followUpErrors.length ? 'Entendido' : 'Genial' });
       } catch (error) {
         // Logueamos el error real para poder diagnosticar (antes el catch era
         // silencioso y no aparecía nada en consola).
         console.error('[Producción] Falló al confirmar producción:', error);
+        let rollbackFailed = false;
+        if (inventoryTouched && !registroSaved && productionId) {
+          // Se había empezado a descontar stock pero la producción no llegó a guardarse: se devuelve lo descontado
+          // (sólo los consumos con este ID, así que vale también si el guardado se cortó a mitad).
+          try {
+            const ids = getInventoryIdsFromPlans(revalidated);
+            await ensureInventoryDetailsForIds(ids, { force: true, strict: true });
+            const restored = applyPlanOnInventory(state.inventario, revalidated, productionId, date, 'restore');
+            await writeInventoryRecords(restored, ids);
+            state.inventario = restored;
+          } catch (rollbackError) {
+            rollbackFailed = true;
+            console.error('[Producción] No se pudo devolver el stock descontado:', rollbackError);
+          }
+        }
         Swal.close();
         const detail = error && (error.message || error.code) ? String(error.message || error.code) : 'Error desconocido';
+        const rollbackHtml = rollbackFailed
+          ? `<p><strong>Atención:</strong> parte del stock pudo haberse descontado sin que la producción se guardara (consumo ${escapeHtml(productionId)}). Revisá el inventario de los insumos antes de reintentar.</p>`
+          : '';
         await openIosSwal({
           title: 'No se pudo confirmar',
-          html: `<p>Ocurrió un error al guardar la producción.</p><p class="text-muted" style="font-size:.85rem"><strong>Detalle:</strong> ${escapeHtml(detail)}</p>`,
+          html: `<p>Ocurrió un error y la producción no quedó registrada.</p>${rollbackHtml}<p class="text-muted" style="font-size:.85rem"><strong>Detalle:</strong> ${escapeHtml(detail)}</p>`,
           icon: 'error',
           confirmButtonText: 'Entendido'
         });
