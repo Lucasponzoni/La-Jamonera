@@ -1233,6 +1233,13 @@
   };
   const persistConfig = async () => {
     await window.laJamoneraReady;
+    // Si la configuración no se pudo leer, state.config tiene los valores por defecto: guardarla borraba el RNE,
+    // el logo, los umbrales y las preferencias reales.
+    if (state.configLoadFailed) {
+      const message = 'No se pudo leer la configuración de Producción; no se guardó para no pisarla. Recargá la página y probá de nuevo.';
+      await openIosSwal({ title: 'Configuración no guardada', html: `<p>${message}</p>`, icon: 'error', confirmButtonText: 'Entendido' });
+      throw new Error(message);
+    }
     await window.dbLaJamoneraRest.write(CONFIG_PATH, state.config);
   };
   const uploadImageToStorage = async (file, folder) => {
@@ -1787,21 +1794,28 @@
     return Number(a.createdAt || 0) - Number(b.createdAt || 0);
   });
   const getDispatchRecordsList = () => Object.values(safeObject(state.reparto?.registros));
+  // Si la lectura falla se corta con un error (y se reintenta la próxima vez): antes quedaba «sin salidas» y, por
+  // ejemplo, se podía eliminar una producción que ya tenía repartos vinculados.
   const ensureRepartoRecordsLoaded = async () => {
     if (state.repartoRecordsLoaded) return;
     await window.laJamoneraReady;
     let registros = null;
+    let readFailed = false;
     try {
       registros = await window.dbLaJamoneraRest.read(`${REPARTO_PATH}/registros`);
     } catch (error) {
+      readFailed = true;
       registros = null;
     }
     if (!registros) {
       try {
         registros = await window.dbLaJamoneraRest.read(`${LEGACY_REPARTO_PATH}/registros`);
       } catch (error) {
-        registros = {};
+        registros = null;
       }
+    }
+    if (!registros && readFailed) {
+      throw new Error('No se pudieron leer las salidas de productos. Revisá la conexión y probá de nuevo.');
     }
     state.reparto.registros = safeObject(registros);
     state.repartoRecordsLoaded = true;
@@ -5632,7 +5646,12 @@
     if (nodes.dispatchView) {
       nodes.dispatchView.innerHTML = '<div class="ingredientes-loading" aria-live="polite"><sl-spinner class="meta-spinner-login" aria-label="Cargando repartos"></sl-spinner><p>Cargando salidas...</p></div>';
     }
-    await ensureRepartoRecordsLoaded();
+    try {
+      await ensureRepartoRecordsLoaded();
+    } catch (error) {
+      if (nodes.dispatchView) nodes.dispatchView.innerHTML = `<div class="ingredientes-loading" aria-live="polite"><p>${escapeHtml(error.message)}</p></div>`;
+      return;
+    }
     renderDispatchMain();
   };
   const buildDispatchXlsxDraft = () => ({
@@ -7335,7 +7354,12 @@
   };
   const persistRepartoStore = async () => {
     if (!state.repartoRecordsLoaded) {
-      await ensureRepartoRecordsLoaded();
+      // El guardado sólo manda los registros que cambiaron: si no se pudieron leer las salidas se guarda igual.
+      try {
+        await ensureRepartoRecordsLoaded();
+      } catch (error) {
+        console.warn('[Producción] Guardando Reparto sin el listado completo de salidas.', error);
+      }
     }
     await window.dbLaJamoneraRest.write(REPARTO_PATH, stripUndefinedDeep(state.reparto));
   };
@@ -7865,7 +7889,12 @@
         registro = full;
       }
     }
-    await ensureRepartoRecordsLoaded();
+    try {
+      await ensureRepartoRecordsLoaded();
+    } catch (error) {
+      await openIosSwal({ title: 'No se pudo verificar', html: `<p>${escapeHtml(error.message)} No se eliminó nada.</p>`, icon: 'error', confirmButtonText: 'Entendido' });
+      return false;
+    }
     const linkedDispatch = getDispatchRecordsList().filter((row) => (Array.isArray(row?.products) ? row.products : []).some((product) => (Array.isArray(product?.allocations) ? product.allocations : []).some((allocation) => normalizeValue(allocation?.productionId) === productionId)));
     if (linkedDispatch.length) {
       await openIosSwal({ title: 'Eliminación bloqueada', html: '<p>Esta producción está asociada a una salida de productos. Eliminá primero los repartos vinculados.</p>', icon: 'warning' });
@@ -10344,7 +10373,9 @@
         await followUp('auditoría', () => appendAudit({ action: wasLoteAntiguo ? 'produccion_lote_antiguo' : 'produccion_confirmada', productionId, before: null, after: registro, reason: wasLoteAntiguo ? 'produccion retroactiva (lote antiguo)' : 'confirmacion final' }));
         if (!wasLoteAntiguo) {
           state.config.lastProductionByRecipe[recipe.id] = nowTs();
-          await followUp('configuración', () => persistConfig());
+          // Sólo esta clave: guardar toda la configuración con la copia local pisaba cambios que otro usuario
+          // hubiera hecho mientras tanto (RNE, logo, umbrales).
+          await followUp('configuración', () => window.dbLaJamoneraRest.write(`${CONFIG_PATH}/lastProductionByRecipe/${recipe.id}`, state.config.lastProductionByRecipe[recipe.id]));
           await followUp('liberar la reserva de stock', () => releaseReservation('confirmed'));
           await followUp('borrar el borrador', () => discardDraft());
         }
@@ -10474,22 +10505,28 @@
     await window.laJamoneraReady;
     failedRegistroDetailIds.clear();
     failedInventoryDetailIds.clear();
+    // Lecturas que fallaron (no las vacías): con un fallo no se reescribe nada en base a ese dato.
+    const failedReads = new Set();
     const safeRead = async (path, fallback = {}) => {
       try {
         const value = await window.dbLaJamoneraRest.read(path);
         return value == null ? fallback : value;
       } catch (error) {
+        failedReads.add(path);
         return fallback;
       }
     };
     const safeReadFirst = async (paths = [], fallback = {}) => {
+      let anyFailed = false;
       for (const path of paths) {
         try {
           const value = await window.dbLaJamoneraRest.read(path);
           if (value != null) return value;
         } catch (error) {
+          anyFailed = true;
         }
       }
+      if (anyFailed) failedReads.add(paths[0]);
       return fallback;
     };
     const [recetas, ingredientes, inventario, config, reservas, drafts, registros, users, repartoStore, legacyRepartoStore, recipeGroups] = await Promise.all([
@@ -10520,24 +10557,29 @@
     state.reparto = normalizeDispatchStore(nextRepartoStore);
     state.repartoRecordsLoaded = Object.prototype.hasOwnProperty.call(safeObject(nextRepartoStore), 'registros');
     Object.values(safeObject(state.reparto.productIndex)).forEach((entry) => rebuildProductIndexEntryMetrics(entry));
-    if (!Object.keys(safeObject(state.reparto.productIndex)).length) {
-      if (!state.repartoRecordsLoaded) {
-        await ensureRepartoRecordsLoaded();
-      }
-      rebuildProductIndexFromHistory();
+    // Si la lectura de Reparto falló, el «vacío» es falso: reconstruir y guardar pisaba en la base la numeración de
+    // salidas, la configuración del XLSX y el stock de cada producto (que quedaba sin los egresos).
+    const repartoReadFailed = failedReads.has('/reparto_index')
+      || (!Object.keys(safeObject(repartoStore)).length && failedReads.has(LEGACY_REPARTO_PATH));
+    if (!repartoReadFailed && !Object.keys(safeObject(state.reparto.productIndex)).length) {
       try {
+        if (!state.repartoRecordsLoaded) {
+          await ensureRepartoRecordsLoaded();
+        }
+        rebuildProductIndexFromHistory();
         await window.dbLaJamoneraRest.write(REPARTO_PATH, state.reparto);
       } catch (error) {
         console.warn('[Producción] No se pudo persistir /Reparto al reconstruir índice.', error);
       }
     }
-    if (!Object.keys(safeObject(repartoStore)).length && Object.keys(safeObject(legacyRepartoStore)).length) {
+    if (!repartoReadFailed && !Object.keys(safeObject(repartoStore)).length && Object.keys(safeObject(legacyRepartoStore)).length) {
       try {
         await window.dbLaJamoneraRest.write(REPARTO_PATH, state.reparto);
       } catch (error) {
         console.warn('[Producción] No se pudo migrar /REPARTO a /Reparto.', error);
       }
     }
+    state.configLoadFailed = failedReads.has(CONFIG_PATH);
     state.config = {
       globalMinKg: parsePositive(config?.globalMinKg, 1),
       recipeMinKg: safeObject(config?.recipeMinKg),
