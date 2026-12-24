@@ -2468,7 +2468,11 @@
         };
       }
     });
-    if (draftsChanged) await window.dbLaJamoneraRest.write(DRAFTS_PATH, nextDrafts);
+    // Sólo se borran los borradores vencidos, uno por uno: reescribir la colección entera con esta copia borraba
+    // los borradores que otros usuarios crearon mientras tanto.
+    if (draftsChanged) {
+      await Promise.all(Object.keys(drafts).filter((id) => !(id in nextDrafts)).map((id) => writeDraftRecord(id, null)));
+    }
     state.drafts = draftsChanged ? nextDrafts : drafts;
     state.reservas = reservas;
     await patchReservas(reservasChanges);
@@ -2535,6 +2539,9 @@
       }
     }, 5000);
   };
+  // Cada borrador es una fila propia: se escribe o borra sólo ése. Antes se guardaba la colección entera con la copia
+  // local y el servidor borraba los borradores que otros usuarios habían creado desde la última lectura.
+  const writeDraftRecord = (draftId, value) => window.dbLaJamoneraRest.write(`${DRAFTS_PATH}/${draftId}`, value);
   const persistDraft = async (payload) => {
     const draftId = `${sessionId}_${payload.recipeId}`;
     const draft = {
@@ -2544,16 +2551,15 @@
       updatedAt: nowTs(),
       ...payload
     };
-    const next = { ...state.drafts, [draftId]: draft };
-    await window.dbLaJamoneraRest.write(DRAFTS_PATH, next);
-    state.drafts = next;
+    await writeDraftRecord(draftId, stripUndefinedDeep(draft));
+    state.drafts = { ...state.drafts, [draftId]: draft };
     state.activeDraftId = draftId;
   };
   const discardDraft = async () => {
     if (!state.activeDraftId) return;
+    await writeDraftRecord(state.activeDraftId, null);
     const next = { ...state.drafts };
     delete next[state.activeDraftId];
-    await window.dbLaJamoneraRest.write(DRAFTS_PATH, next);
     state.drafts = next;
     state.activeDraftId = '';
     state.activeReservationId = '';
@@ -8834,9 +8840,9 @@
       if (action.isDenied) {
         state.activeDraftId = foreignDraft.id;
       } else if (action.isConfirmed) {
+        await writeDraftRecord(foreignDraft.id, null);
         const next = { ...state.drafts };
         delete next[foreignDraft.id];
-        await window.dbLaJamoneraRest.write(DRAFTS_PATH, next);
         state.drafts = next;
       }
     }
@@ -10607,9 +10613,9 @@
       if (draftReservation?.status === 'active') {
         await patchReservas({ [draft.reservationId]: { ...draftReservation, status: 'released', releasedAt: nowTs(), releasedReason: 'draft_deleted' } });
       }
+      await writeDraftRecord(draftId, null);
       const next = { ...state.drafts };
       delete next[draftId];
-      await window.dbLaJamoneraRest.write(DRAFTS_PATH, next);
       state.drafts = next;
       renderList();
       return;
