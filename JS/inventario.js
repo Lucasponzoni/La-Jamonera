@@ -1442,16 +1442,20 @@
   // Productos sincronizados con el POS (Ventas del local): sus egresos son las ventas reales del local.
   // Se carga aparte (no frena la lista) y se vuelve a pintar cuando llega.
   const cargarPosSync = async () => {
+    // loadData corre al abrir el módulo y después de cada guardado: con 1 minuto de margen no se repiten las dos
+    // consultas al POS en cada ingreso o edición.
+    if (state.posSyncAt && Date.now() - state.posSyncAt < 60_000) return;
     try {
       const client = window.supabaseLaJamonera;
       if (!client?.rpc) return;
+      state.posSyncAt = Date.now();
       const [{ data, error }, { data: mp }] = await Promise.all([client.rpc('inventario_pos_sync'), client.rpc('pos_materia_prima')]);
-      if (error) return;
+      if (error) { state.posSyncAt = 0; return; }
       state.posSync = Object.fromEntries((data || []).map((r) => [r.ingrediente_id, r]));
       state.posActivo = Boolean((data || [])[0]?.activo);
       state.materiaPrima = new Set((mp || []).map((x) => (typeof x === 'string' ? x : Object.values(x || {})[0])).filter(Boolean));
       if (document.querySelector('[data-inv-select]')) renderList();
-    } catch (_) { /* sin POS: Inventario sigue igual */ }
+    } catch (_) { state.posSyncAt = 0; /* sin POS: Inventario sigue igual */ }
   };
   const posSyncDe = (id) => { const r = state.posSync?.[id]; return r && r.activo ? r : null; };
   // Cómo baja el stock de un producto: 'pos' (ventas reales), 'mp' (materia prima: producciones) o 'ia' (autoegreso).
