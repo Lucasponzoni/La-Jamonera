@@ -5723,6 +5723,11 @@
   const renderEditor = (ingredientId, draft = null) => {
     const ingredient = state.ingredientes[ingredientId];
     if (!ingredient) return;
+    // Cada redibujo crea calendarios nuevos; los anteriores quedaban colgados del <body> (uno más por tecla en la
+    // búsqueda de ingresos, por guardado, por producto abierto).
+    nodes.editorForm?.querySelectorAll('input').forEach((input) => {
+      try { input._flatpickr?.destroy(); } catch (_) { /* ya destruido */ }
+    });
     const record = getRecord(ingredientId);
     const expiringDays = currentExpiringDaysFor(record);
 
@@ -7094,7 +7099,11 @@
       });
     });
 
-    nodes.editorForm.addEventListener('click', (event) => {
+    // nodes.editorForm sobrevive a cada renderEditor: sin quitar el anterior, cada redibujo (búsqueda, guardado,
+    // cambio de producto) sumaba otro listener. Tras varios, «Cambiar unidad» abría un diálogo por cada uno, también
+    // para productos abiertos antes, y el aviso de congelado se repetía.
+    if (state.editorFormClickHandler) nodes.editorForm.removeEventListener('click', state.editorFormClickHandler);
+    state.editorFormClickHandler = (event) => {
       if (!event.target.closest('[data-bulk-search]')) {
         closeBulkSuggestions();
       }
@@ -7110,7 +7119,8 @@
         event.preventDefault();
         openMassUnitChangeDialog(ingredientId);
       }
-    });
+    };
+    nodes.editorForm.addEventListener('click', state.editorFormClickHandler);
 
     // === Cambio masivo de unidad ===
     // Permite cambiar la unidad de un ingrediente que ya tiene stock cargado.
