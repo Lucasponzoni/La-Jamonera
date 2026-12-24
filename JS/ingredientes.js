@@ -177,7 +177,12 @@
         if (!item) return window.dbLaJamoneraRest.write(`/ingredientes/items/${id}`, null);
         const { __indexLite, ...cleanItem } = safeObject(item);
         const base = __indexLite ? safeObject(await window.dbLaJamoneraRest.read(`/ingredientes/items/${id}`)) : {};
-        const next = { ...base, ...cleanItem };
+        // Una copia liviana (del índice) trae la descripción recortada a 180 caracteres y los textos normalizados.
+        // Encima del registro completo sólo va lo que estos flujos cambian (la familia): antes, renombrar una
+        // familia reescribía sus ingredientes con la descripción recortada.
+        const next = (__indexLite && Object.keys(base).length)
+          ? { ...base, familyId: cleanItem.familyId, familyName: cleanItem.familyName }
+          : { ...base, ...cleanItem };
         state.ingredientes.items[id] = next;
         return window.dbLaJamoneraRest.write(`/ingredientes/items/${id}`, next);
       }));
