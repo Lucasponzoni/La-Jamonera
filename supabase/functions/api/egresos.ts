@@ -125,7 +125,7 @@ async function aiChatFromVault() {
   if (!apiKey) return null;
   const { data } = await admin.from('app_config').select('value').eq('key', '_ai').maybeSingle();
   const model = str(data?.value?.textModel) || gemini.DEFAULT_TEXT_MODEL;
-  return (body) => gemini.chat({ apiKey, model, body });
+  return (body, { timeoutMs = 60_000 } = {}) => gemini.chat({ apiKey, model, body, fetchImpl: (url, init) => fetch(url, { ...init, signal: AbortSignal.timeout(Math.max(3000, timeoutMs)) }) });
 }
 
 export async function runAutoEgresos({ dryRun = true, now = new Date(), aiChat, random = Math.random, config, log = console, onlyIngredients } = {}) {
@@ -159,7 +159,7 @@ export async function runAutoEgresos({ dryRun = true, now = new Date(), aiChat, 
     if (rErr) throw new Error(rErr.message);
     const lots = [];
     for (let from = 0; ; from += 1000) {
-      let q = admin.from('inventario_lotes').select('*').or('disponible.gt.0,disponible_base.gt.0').order('ingrediente_id').order('orden', { nullsFirst: false }).range(from, from + 999);
+      let q = admin.from('inventario_lotes').select('*').or('disponible.gt.0,disponible_base.gt.0').order('ingrediente_id').order('orden', { nullsFirst: false }).order('id').range(from, from + 999);
       if (onlyIngredients) q = q.in('ingrediente_id', onlyIngredients);
       const { data, error } = await q;
       if (error) throw new Error(error.message);
@@ -204,8 +204,16 @@ export async function runAutoEgresos({ dryRun = true, now = new Date(), aiChat, 
       };
     });
 
-    const holidaySet = await engine.fetchHolidaySet(collectYearsToFetch(scopedItems, todayIso), fetch);
-    const chat = cfg.aiEnabled ? (aiChat === undefined ? await aiChatFromVault() : aiChat) : null;
+    // Feriados e IA con tope de tiempo: un servicio externo colgado dejaba la corrida esperando hasta que la función
+    // se cortaba (150 s), sin escribir nada y con el candado tomado. Sin respuesta a tiempo se sigue sin feriados /
+    // con el reparto local, igual que cuando fallan.
+    const holidaySet = await engine.fetchHolidaySet(collectYearsToFetch(scopedItems, todayIso), (url) => fetch(url, { signal: AbortSignal.timeout(8000) }));
+    const chat0 = cfg.aiEnabled ? (aiChat === undefined ? await aiChatFromVault() : aiChat) : null;
+    const iaHasta = runStartedAt + Math.min(60_000, Number(cfg.MAX_RUN_MILLIS || 110000) / 2);
+    const chat = chat0 ? (body) => {
+      if (Date.now() > iaHasta - 3000) return Promise.reject(new Error('sin tiempo para la IA'));
+      return chat0(body, { timeoutMs: iaHasta - Date.now() });
+    } : null;
     const aiPlans = await engine.buildAiBatchPlans({ items: scopedItems, ingredientes, todayIso, holidaySet, aiChat: chat });
     summary.aiPlans = Object.keys(aiPlans).length;
 
