@@ -3721,6 +3721,7 @@
 
   const openWeeklyConfigManager = async () => {
     state.activeAutoEgresoFilter = 'all';
+    const weeklyPending = {};
     const result = await openIosSwal({
       ljModal: true,
       title: 'Planilla semanal · Productos',
@@ -3791,10 +3792,45 @@
           if (nextBtn) nextBtn.disabled = pager.page >= pager.pages;
         };
 
+        // Cambiar de familia o de filtro rearma la lista desde lo guardado: sin esto se perdía lo que ya se había
+        // tocado en las filas anteriores. Se recuerda y se vuelve a aplicar (y se usa al guardar).
+        const capturePending = () => {
+          listNode.querySelectorAll('[data-weekly-row]').forEach((row) => {
+            const id = row.dataset.weeklyRow;
+            const pick = (attr) => row.querySelector(`[${attr}]`);
+            const entry = {};
+            if (pick('data-weekly-perishable')) entry.perishable = Boolean(pick('data-weekly-perishable').checked);
+            if (pick('data-weekly-egreso')) entry.egresoEnabled = Boolean(pick('data-weekly-egreso').checked);
+            if (pick('data-weekly-rotation')) entry.rotation = String(pick('data-weekly-rotation').value ?? '');
+            if (pick('data-weekly-suggested')) entry.suggested = String(pick('data-weekly-suggested').value ?? '');
+            weeklyPending[id] = entry;
+          });
+        };
+        const applyPending = () => {
+          listNode.querySelectorAll('[data-weekly-row]').forEach((row) => {
+            const entry = weeklyPending[row.dataset.weeklyRow];
+            if (!entry) return;
+            const pick = (attr) => row.querySelector(`[${attr}]`);
+            if (entry.perishable !== undefined && pick('data-weekly-perishable')) {
+              pick('data-weekly-perishable').checked = entry.perishable;
+              row.classList.toggle('is-perishable', entry.perishable);
+              row.classList.toggle('is-non-perishable', !entry.perishable);
+            }
+            if (entry.egresoEnabled !== undefined && pick('data-weekly-egreso')) {
+              pick('data-weekly-egreso').checked = entry.egresoEnabled;
+              if (pick('data-weekly-rotation')) pick('data-weekly-rotation').disabled = !entry.egresoEnabled;
+            }
+            if (entry.rotation !== undefined && pick('data-weekly-rotation')) pick('data-weekly-rotation').value = entry.rotation;
+            if (entry.suggested !== undefined && pick('data-weekly-suggested')) pick('data-weekly-suggested').value = entry.suggested;
+          });
+        };
+
         const refreshList = () => {
           const activeFamilyBtn = popup.querySelector('[data-bulk-family-pick].active');
           const familyId = activeFamilyBtn?.dataset.bulkFamilyPick || 'all';
+          capturePending();
           listNode.innerHTML = buildWeeklyConfigBulkRows(state.activeAutoEgresoFilter, familyId);
+          applyPending();
           state.weeklyConfigPage = 1;
           syncPage();
           initThumbLoading(listNode);
@@ -3864,16 +3900,20 @@
         const container = Swal.getHtmlContainer();
         popupLoop: for (const ingredient of Object.values(state.ingredientes)) {
           const ingredientId = ingredient.id;
+          const saved = getRecord(ingredientId);
+          const pend = weeklyPending[ingredientId] || {};
           const perishableInput = container.querySelector(`[data-weekly-perishable="${ingredientId}"]`);
-          // Si el input no está en el DOM actual (por paginación), usamos los datos previos o del record
-          const perishable = perishableInput ? Boolean(perishableInput.checked) : !!getRecord(ingredientId).weeklySheetConfig?.perishable;
-          const counterOnly = Boolean(getRecord(ingredientId).weeklySheetConfig?.counterOnly);
+          // Si la fila no está en la lista actual (otra familia o filtro), se usa lo tocado antes o lo guardado.
+          const perishable = perishableInput ? Boolean(perishableInput.checked) : (pend.perishable ?? !!saved.weeklySheetConfig?.perishable);
+          const counterOnly = Boolean(saved.weeklySheetConfig?.counterOnly);
           const egresoInput = container.querySelector(`[data-weekly-egreso="${ingredientId}"]`);
-          const egresoEnabled = egresoInput ? Boolean(egresoInput.checked) : !!getRecord(ingredientId).weeklySheetConfig?.egresoEnabled;
+          const egresoEnabled = egresoInput ? Boolean(egresoInput.checked) : (pend.egresoEnabled ?? !!saved.weeklySheetConfig?.egresoEnabled);
           const rotationInput = container.querySelector(`[data-weekly-rotation="${ingredientId}"]`);
-          const rotationDays = rotationInput ? Number(rotationInput.value || 0) : Number(getRecord(ingredientId).weeklySheetConfig?.rotationDays || 0);
+          const rotationRaw = rotationInput ? rotationInput.value : pend.rotation;
+          const rotationDays = rotationRaw !== undefined ? Number(rotationRaw || 0) : Number(saved.weeklySheetConfig?.rotationDays || 0);
           const suggestedInput = container.querySelector(`[data-weekly-suggested="${ingredientId}"]`);
-          const suggestedExpiryDays = suggestedInput ? (suggestedInput.value === '' ? null : parseInt(suggestedInput.value, 10)) : getRecord(ingredientId).suggestedExpiryDays;
+          const suggestedRaw = suggestedInput ? suggestedInput.value : pend.suggested;
+          const suggestedExpiryDays = suggestedRaw !== undefined ? (suggestedRaw === '' ? null : parseInt(suggestedRaw, 10)) : saved.suggestedExpiryDays;
 
           if (!Number.isFinite(rotationDays) || rotationDays < 0) {
             errors.push(capitalize(ingredient.name));
@@ -3897,20 +3937,43 @@
     });
 
     if (!result.isConfirmed) return;
+    // Sólo se guardan los productos que cambiaron (o que nunca se habían configurado). Antes se reescribían los ~250
+    // registros completos, con todos sus lotes y movimientos, uno tras otro: tardaba minutos.
+    const changedIds = [];
     Object.entries(result.value || {}).forEach(([ingredientId, cfg]) => {
       const record = getRecord(ingredientId);
       const { suggestedExpiryDays, ...weeklyCfg } = cfg;
-      record.suggestedExpiryDays = suggestedExpiryDays;
+      const previous = { ...getDefaultWeeklySheetConfig(), ...safeObject(record.weeklySheetConfig) };
+      const nextSuggested = Number.isFinite(suggestedExpiryDays) ? suggestedExpiryDays : null;
+      const prevSuggested = Number.isFinite(Number(record.suggestedExpiryDays)) && record.suggestedExpiryDays !== null && record.suggestedExpiryDays !== '' ? Number(record.suggestedExpiryDays) : null;
+      const sameCfg = previous.configured && nextSuggested === prevSuggested
+        && Object.keys(weeklyCfg).every((key) => previous[key] === weeklyCfg[key]);
+      if (sameCfg) return;
+      record.suggestedExpiryDays = nextSuggested;
       record.weeklySheetConfig = {
-        ...getDefaultWeeklySheetConfig(),
-        ...safeObject(record.weeklySheetConfig),
+        ...previous,
         ...weeklyCfg,
         configured: true,
         updatedAt: Date.now()
       };
       state.inventario.items[ingredientId] = record;
+      changedIds.push(ingredientId);
     });
-    await persistInventario({ itemIds: Object.keys(result.value || {}) });
+    if (changedIds.length) {
+      Swal.fire({
+        title: 'Guardando...',
+        html: '<div class="informes-saving-spinner"><sl-spinner class="meta-spinner-login" aria-label="Guardando"></sl-spinner></div>',
+        allowOutsideClick: false,
+        allowEscapeKey: false,
+        showConfirmButton: false
+      });
+      try {
+        await persistInventario({ itemIds: changedIds });
+      } catch (error) {
+        await openIosSwal({ title: 'No se pudo guardar', html: `<p>${escapeHtml(error?.message || 'Ocurrió un error guardando la planilla semanal.')}</p>`, icon: 'error', confirmButtonText: 'Entendido' });
+        return;
+      }
+    }
     await openIosSwal({
       title: 'Configuración guardada',
       html: '<p>La planilla semanal quedó actualizada para todos los productos editados.</p>',
