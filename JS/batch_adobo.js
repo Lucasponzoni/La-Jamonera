@@ -74,6 +74,12 @@
   };
 
   const preparar = async ({ adoboId, fecha, kg, responsable = '' }) => {
+    // Cada registro se guarda entero: el plan se arma con lo recién leído de la base (sin caché). Con una copia de hasta
+    // 45 s, o la de la vista previa, el guardado borraba ventas del POS, producciones o ingresos hechos mientras tanto.
+    const formula = (await adobos())[adoboId];
+    [adoboId, ...((formula?.componentes || []).map((c) => c.ingredientId))].forEach((id) => {
+      if (id) db().clearCache?.(`/inventario/items/${id}`);
+    });
     const plan = await planificar({ adoboId, fecha, kg });
     if (plan.faltan.length) throw new Error(`Faltan especias: ${plan.faltan.map((f) => `${f.ingredientName} ${kgTxt(f.kg)} kg`).join(', ')}.`);
     const { A, componentes, vto, vencePor, lote, registros } = plan;
