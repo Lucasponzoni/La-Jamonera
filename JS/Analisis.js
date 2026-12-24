@@ -627,7 +627,8 @@ REGLAS:
     if (!typeVal) { await openSwal({ title: 'Falta tipo', html: '<p>Seleccioná el tipo de análisis.</p>', icon: 'warning', confirmButtonText: 'Entendido' }); return; }
 
     const keyCheck = await promptUserKey();
-    if (keyCheck.isConfirmed) await loadUsers({ force: true });
+    // Sin conexión para refrescar la lista se valida con la que ya está cargada (antes el guardado se cortaba sin aviso).
+    if (keyCheck.isConfirmed) await loadUsers({ force: true }).catch(() => {});
     if (!keyCheck.isConfirmed || !(await window.ljVerifyPin({ ...state.users[userId], id: state.users[userId]?.id || userId }, keyCheck.value))) {
       if (keyCheck.isConfirmed) await openSwal({ title: 'Clave incorrecta', html: '<p>No coincide la clave del usuario.</p>', icon: 'error', confirmButtonText: 'Entendido' });
       return;
@@ -636,7 +637,10 @@ REGLAS:
     // Al editar sin selector de fecha disponible se conserva la fecha del análisis (nunca "hoy").
     const date      = (!datePicker && getEditingDate()) || getCurrentDate();
     const { year, month, day } = getDateParts(date);
-    const recordId  = state.editingId || makeId('aqr');
+    // Un análisis NUEVO cuyo guardado falló a mitad de camino (registro escrito, índice no) reusa el mismo id al
+    // reintentar: antes se generaba otro y quedaba duplicado.
+    if (!state.editingId && !state.pendingRecordId) state.pendingRecordId = makeId('aqr');
+    const recordId  = state.editingId || state.pendingRecordId;
     const wasEditing = Boolean(state.editingId);
 
     Swal.fire({
@@ -689,6 +693,7 @@ REGLAS:
         attachmentsCount: attachmentsSaved.length, commentsCount: Object.keys(state.editingOriginal?.comments || {}).length,
         sampleId: payload.sampleId, laboratory: labValue
       });
+      if (!wasEditing) state.pendingRecordId = '';
 
       if (state.editingOriginalPath && state.editingOriginalPath !== basePath) {
         // El análisis cambió de fecha. En Supabase el registro se guarda por id: la escritura de arriba ya lo mudó de
@@ -941,7 +946,13 @@ REGLAS:
     const record = state.records.find((r) => r.id === recordId);
     if (!record) return;
     const full = await ensureRecordDetail(record);
-    await loadUsers({ force: true });
+    // Si el detalle no llegó a cargar, el formulario se abría vacío y al guardar se reemplazaba el análisis completo
+    // por lo que hubiera en pantalla (perdiendo contenido y adjuntos).
+    if (!normalizeValue(full?.html)) {
+      await openSwal({ title: 'No se pudo abrir', html: '<p>No se pudo leer el análisis completo. Revisá la conexión y volvé a intentar.</p>', icon: 'error', confirmButtonText: 'Entendido' });
+      return;
+    }
+    await loadUsers({ force: true }).catch(() => {});
     const keyCheck = await promptUserKey();
     if (!keyCheck.isConfirmed) return;
     const user = state.users[full.userId];
@@ -987,7 +998,7 @@ REGLAS:
       customClass: { confirmButton: 'danger' }
     });
     if (!confirm.isConfirmed) return;
-    await loadUsers({ force: true });
+    await loadUsers({ force: true }).catch(() => {});
     const keyCheck = await promptUserKey();
     if (!keyCheck.isConfirmed) return;
     const user = state.users[record.userId];
