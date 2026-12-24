@@ -8,6 +8,17 @@
     lajamonera: 'lajamonera@lajamonera.local'
   };
 
+  // login.html encontró una marca de sesión vigente: se pasa al inicio sólo si el backend confirma el usuario.
+  if (window.ljLoginCheckSession) {
+    const showLogin = () => {
+      try { localStorage.removeItem(SESSION_KEY); } catch (_) { /* sin almacenamiento */ }
+      document.documentElement.classList.add('auth-ok');
+    };
+    Promise.resolve(window.laJamoneraReady)
+      .then((user) => { if (user) window.location.replace('./index.html'); else showLogin(); })
+      .catch(showLogin);
+  }
+
   const loginForm = document.getElementById('loginForm');
   if (!loginForm) return;
 

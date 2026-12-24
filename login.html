@@ -30,7 +30,11 @@
       try {
         const session = JSON.parse(raw);
         if (Date.now() < Number(session.expiresAt)) {
-          window.location.replace('./index.html');
+          // No se redirige a ciegas: si el servidor ya no reconoce la sesión, index.html vuelve acá y login e index se
+          // rebotaban entre sí. JS/login.js confirma la sesión con el backend y recién ahí pasa al inicio; si no
+          // hay sesión real, borra la marca y muestra el formulario. Tope de 6 s por si el backend no contesta.
+          window.ljLoginCheckSession = true;
+          setTimeout(function () { document.documentElement.classList.add('auth-ok'); }, 6000);
           return;
         }
       } catch (error) {
