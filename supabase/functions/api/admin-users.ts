@@ -182,7 +182,8 @@ export async function handleAdminUsers(caller, body) {
       if (admins.includes(userId) && admins.length <= 1) throw new HttpError(409, 'ultimo_admin');
       if (userId === actorId) throw new HttpError(409, 'no_podes_quitarte_admin');
     }
-    await admin.from('profiles').update({ role, updated_at: new Date().toISOString() }).eq('id', userId);
+    const { error } = await admin.from('profiles').update({ role, updated_at: new Date().toISOString() }).eq('id', userId);
+    if (error) throw new HttpError(500, error.message);
     await audit(actorId, 'setRole', persona?.id || userId, { role });
     return { ok: true };
   }
@@ -192,7 +193,8 @@ export async function handleAdminUsers(caller, body) {
     const patch = { puede_editar: body.puedeEditar !== false, puede_borrar: body.puedeBorrar === true, updated_at: new Date().toISOString() };
     // Una pantalla vieja que no lo manda no lo toca.
     if (typeof body.verVentas === 'boolean') patch.ver_ventas = body.verVentas;
-    await admin.from('profiles').update(patch).eq('id', userId);
+    const { error } = await admin.from('profiles').update(patch).eq('id', userId);
+    if (error) throw new HttpError(500, error.message);
     await audit(actorId, 'setPermisos', persona?.id || userId, patch);
     return { ok: true };
   }
@@ -207,7 +209,8 @@ export async function handleAdminUsers(caller, body) {
     }
     const { error } = await admin.auth.admin.updateUserById(userId, { ban_duration: activo ? 'none' : BAN_FOREVER });
     if (error) throw new HttpError(400, error.message);
-    await admin.from('profiles').update({ activo, updated_at: new Date().toISOString() }).eq('id', userId);
+    const { error: pErr } = await admin.from('profiles').update({ activo, updated_at: new Date().toISOString() }).eq('id', userId);
+    if (pErr) throw new HttpError(500, pErr.message);
     if (persona) {
       await admin.from('personas').update({ acceso: activo ? 'login' : 'interno', invitacion_estado: activo ? 'activa' : 'desactivada', updated_at: new Date().toISOString() }).eq('id', persona.id);
     }
