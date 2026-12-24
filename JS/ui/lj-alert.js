@@ -367,4 +367,15 @@
 
   window.LJAlert = api;
   window.Swal = api;
+
+  // El componente del diálogo se baja a demanda. En las páginas sin modales propios (login) la primera alerta
+  // tenía que bajarlo en ese momento: con conexión lenta tardaba y, si justo se había cortado internet, el aviso
+  // de error no aparecía nunca. Se precalienta en un momento libre después de cargar (misma URL que el autoloader).
+  const warmDialog = () => {
+    if (customElements.get('sl-dialog')) return;
+    import(new URL('./vendor/shoelace/components/dialog/dialog.js', document.baseURI).href).catch(() => {});
+  };
+  const scheduleWarm = () => (window.requestIdleCallback ? window.requestIdleCallback(warmDialog, { timeout: 4000 }) : setTimeout(warmDialog, 1500));
+  if (document.readyState === 'complete') scheduleWarm();
+  else window.addEventListener('load', scheduleWarm, { once: true });
 })();
