@@ -684,9 +684,10 @@
         const id = normalizeValue(initial?.id) || makeId('user');
         const record = { ...safeObject(initial), id, ...value, photoUrl: finalPhoto, updatedAt: Date.now(), createdAt: Number(initial?.createdAt || Date.now()) };
         if (!record.phone) delete record.phone;
-        const next = { ...state.users, [id]: record };
-        await window.dbLaJamoneraRest.write(USERS_PATH, next);
-        state.users = next;
+        // Sólo el registro tocado: escribir el mapa entero borraba en el servidor a las personas que esta pantalla
+        // no tenía cargadas (las creadas desde otra sesión, o todas si la lista no había llegado a cargar).
+        await window.dbLaJamoneraRest.write(`${USERS_PATH}/${id}`, record);
+        state.users = { ...state.users, [id]: record };
         if (wantsLogin) {
           try {
             const out = await adminApi('grantAccess', {
@@ -727,7 +728,7 @@
     if (!confirm.isConfirmed) return;
     const next = { ...state.users };
     delete next[user.id];
-    await window.dbLaJamoneraRest.write(USERS_PATH, next);
+    await window.dbLaJamoneraRest.write(`${USERS_PATH}/${user.id}`, null);
     state.users = next;
     state.selectedId = '';
     state.mobileDetail = false;

@@ -355,8 +355,10 @@
     if (!result.isConfirmed) return null;
     const id = initial?.id || makeId('aqu');
     const payload = { id, ...result.value, createdAt: initial?.createdAt || Date.now(), updatedAt: Date.now() };
+    // Sólo el registro tocado: escribir el mapa entero borraba en el servidor a las personas que esta pantalla no
+    // tenía cargadas (las creadas desde otra sesión, o todas si la lista no había llegado a cargar).
+    await window.dbLaJamoneraRest.write(`/informes/users/${id}`, payload);
     state.users[id] = payload;
-    await window.dbLaJamoneraRest.write('/informes/users', state.users);
     renderUsers();
     return id;
   };
@@ -1166,8 +1168,8 @@ REGLAS:
       const uid = e.target.closest('[data-user-delete]').dataset.userDelete;
       const ok  = await openSwal({ title: 'Eliminar usuario', html: '<p>¿Seguro?</p>', icon: 'warning', showCancelButton: true, confirmButtonText: 'Eliminar', cancelButtonText: 'Cancelar', customClass: { confirmButton: 'danger' } });
       if (!ok.isConfirmed) return;
+      await window.dbLaJamoneraRest.write(`/informes/users/${uid}`, null);
       delete state.users[uid];
-      await window.dbLaJamoneraRest.write('/informes/users', state.users);
       renderUsers();
     }
   });

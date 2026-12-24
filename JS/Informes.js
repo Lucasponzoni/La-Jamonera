@@ -1495,8 +1495,10 @@
       updatedAt: Date.now()
     };
 
+    // Sólo el registro tocado: escribir el mapa entero borraba en el servidor a las personas que esta pantalla
+    // no tenía cargadas (las creadas desde otra sesión, o todas si la lista no había llegado a cargar).
+    await window.dbLaJamoneraRest.write(`/informes/users/${id}`, payload);
     state.users[id] = payload;
-    await window.dbLaJamoneraRest.write('/informes/users', state.users);
     renderUsers();
     return id;
   };
@@ -2907,8 +2909,8 @@ REGLAS:
       }
       const confirm = await openIosSwal({ title: 'Eliminar usuario', html: `<p>Se eliminará a ${user.fullName}.</p>`, icon: 'warning', showCancelButton: true, confirmButtonText: 'Eliminar', cancelButtonText: 'Cancelar' });
       if (!confirm.isConfirmed) return;
+      await window.dbLaJamoneraRest.write(`/informes/users/${user.id}`, null);
       delete state.users[user.id];
-      await window.dbLaJamoneraRest.write('/informes/users', state.users);
       renderUsers();
     }
   });
