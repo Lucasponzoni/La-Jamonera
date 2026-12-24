@@ -458,6 +458,7 @@
   // 429 «too_many_connections») y con reintento ante fallas pasajeras. Repetir es seguro: misma ruta y upsert.
   const MAX_UPLOADS = 3;
   const UPLOAD_RETRY_WAITS_MS = [1000, 2500, 5000];
+  const UPLOAD_TIMEOUT_MS = 90_000;
   let uploadsRunning = 0;
   const uploadQueue = [];
   const acquireUploadSlot = () => {
@@ -480,9 +481,16 @@
       await acquireUploadSlot();
       try {
         for (let attempt = 0; ; attempt += 1) {
-          const { error } = await client.storage.from(CFG.bucket).upload(storagePath(path), body, {
-            upsert: true, contentType: body !== file ? 'image/webp' : (metadata.contentType || file?.type || undefined), cacheControl: '3600'
+          // Tope por intento: una subida colgada (red que se cae sin cortar la conexión) ocupaba su lugar para siempre
+          // y con 3 así se trababan todas las siguientes. Al vencer cuenta como falla pasajera: se reintenta (upsert,
+          // misma ruta) y el finally libera el lugar.
+          let uploadTimer = 0;
+          const uploadTimeout = new Promise((resolve) => {
+            uploadTimer = setTimeout(() => resolve({ error: { message: 'Upload timed out' } }), UPLOAD_TIMEOUT_MS);
           });
+          const { error } = await Promise.race([client.storage.from(CFG.bucket).upload(storagePath(path), body, {
+            upsert: true, contentType: body !== file ? 'image/webp' : (metadata.contentType || file?.type || undefined), cacheControl: '3600'
+          }), uploadTimeout]).finally(() => clearTimeout(uploadTimer));
           if (!error) break;
           if (attempt >= UPLOAD_RETRY_WAITS_MS.length || navigator.onLine === false || !isTransientUploadError(error)) {
             throw new Error(`No se pudo subir el archivo: ${error.message}`);
