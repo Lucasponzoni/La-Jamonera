@@ -5335,7 +5335,7 @@
       await persistInventario({ itemIds: [ingredientId] });
       return true;
     } catch (error) {
-      await openIosSwal({ title: 'No se pudo eliminar', html: '<p>Ocurrió un error eliminando los movimientos.</p>', icon: 'error', confirmButtonText: 'Entendido' });
+      await openIosSwal({ title: 'No se pudo eliminar', html: `<p>${escapeHtml(error?.code === 'inventario_conflicto' ? error.message : 'Ocurrió un error eliminando los movimientos.')}</p>`, icon: 'error', confirmButtonText: 'Entendido' });
       return false;
     } finally {
       if (Swal.isVisible()) Swal.close();
@@ -6466,7 +6466,7 @@
         // Update UI immediately without alert
         renderEditor(ingredientId, state.editorDraft);
       } catch (error) {
-        await openIosSwal({ title: 'Error', html: '<p>No se pudo guardar el valor.</p>', icon: 'error' });
+        await openIosSwal({ title: 'Error', html: `<p>${escapeHtml(error?.code === 'inventario_conflicto' ? error.message : 'No se pudo guardar el valor.')}</p>`, icon: 'error' });
       } finally {
         btn.disabled = false;
         spinner.classList.add('d-none');
@@ -6544,7 +6544,7 @@
         renderEditor(ingredientId, state.editorDraft);
       } catch (error) {
         toggle.checked = previousValue;
-        await openIosSwal({ title: 'No se pudo actualizar', html: '<p>Ocurrió un error guardando el estado de stock infinito.</p>', icon: 'error', confirmButtonText: 'Entendido' });
+        await openIosSwal({ title: 'No se pudo actualizar', html: `<p>${escapeHtml(error?.code === 'inventario_conflicto' ? error.message : 'Ocurrió un error guardando el estado de stock infinito.')}</p>`, icon: 'error', confirmButtonText: 'Entendido' });
       } finally {
         toggle.disabled = false;
         spinner?.classList.add('d-none');
@@ -8000,7 +8000,7 @@
       // Re-render para reflejar el estado guardado, sin alert de éxito.
       renderEditor(ingredientId, state.editorDraft);
     } catch (error) {
-      await openIosSwal({ title: 'No se pudo actualizar lote', html: '<p>Ocurrió un error guardando la configuración de lote.</p>', icon: 'error', confirmButtonText: 'Entendido' });
+      await openIosSwal({ title: 'No se pudo actualizar lote', html: `<p>${escapeHtml(error?.code === 'inventario_conflicto' ? error.message : 'Ocurrió un error guardando la configuración de lote.')}</p>`, icon: 'error', confirmButtonText: 'Entendido' });
     } finally {
       if (btn) btn.disabled = false;
       spinner?.classList.add('d-none');
