@@ -33,9 +33,12 @@
   const leerRegistro = async (id) => (await db().read(`/inventario/items/${id}`)) || { entries: [] };
 
   // Lotes FEFO disponibles a la fecha (ingresados hasta ese día y sin vencer).
+  // Un lote «no perecedero» no tiene vencimiento efectivo (igual que en Producción): va al final del FEFO y no le
+  // pone fecha al batch. Antes su expiryDate contaba y el batch podía nacer vencido.
+  const vtoEfectivo = (e) => (e.noPerecedero ? '' : (e.expiryDate || ''));
   const lotesFefo = (rec, fecha) => (rec?.entries || [])
-    .filter((e) => !e.ventaLocal && (e.entryDate || '') <= fecha && (!e.expiryDate || e.noPerecedero || e.expiryDate >= fecha) && Number(e.availableQty) > 1e-9)
-    .sort((a, b) => (a.expiryDate || '9999').localeCompare(b.expiryDate || '9999') || (Number(a.createdAt) || 0) - (Number(b.createdAt) || 0));
+    .filter((e) => !e.ventaLocal && (e.entryDate || '') <= fecha && (!vtoEfectivo(e) || vtoEfectivo(e) >= fecha) && Number(e.availableQty) > 1e-9)
+    .sort((a, b) => (vtoEfectivo(a) || '9999').localeCompare(vtoEfectivo(b) || '9999') || (Number(a.createdAt) || 0) - (Number(b.createdAt) || 0));
 
   // Arma el batch sin escribir nada: componentes con lotes, faltantes, vencimiento y lote.
   const planificar = async ({ adoboId, fecha, kg, registros = {} }) => {
@@ -61,7 +64,7 @@
         if (falta <= 1e-9) break;
         const t = Math.min(falta, kgDe(e, Number(e.availableQty))); falta -= t;
         lotes.push({ entryId: e.id, lotNumber: e.lotNumber || '', expiryDate: e.expiryDate || '', provider: e.provider || '', invoiceNumber: e.invoiceNumber || '', kg: r4(t) });
-        if (e.expiryDate && (!vto || e.expiryDate < vto)) { vto = e.expiryDate; vencePor = c.ingredientName; }
+        const v = vtoEfectivo(e); if (v && (!vto || v < vto)) { vto = v; vencePor = c.ingredientName; }
       }
       if (falta > 1e-4) faltan.push({ ingredientName: c.ingredientName, kg: r4(falta) });
       componentes.push({ ...c, kg: r4(need), infinito: false, lotes });
