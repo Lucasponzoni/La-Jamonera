@@ -711,12 +711,19 @@ const printReport = async (report) => {
   // Saludo con la hora y la fecha de Argentina.
   const TZ = 'America/Argentina/Buenos_Aires';
   const pendingCount = () => state.providers.length + state.recipes.length + state.vehicles.length;
+  // Los formateadores se crean una sola vez: armar un Intl.DateTimeFormat con zona horaria es caro (en un celular
+  // eran ~20 ms por saludo, y el saludo se repinta con cada actualización del panel).
+  let greetingFormats = null;
   const renderGreeting = () => {
     if (!nodes.greetingTitle) return;
     const now = new Date();
-    const hour = Number(new Intl.DateTimeFormat('es-AR', { hour: 'numeric', hourCycle: 'h23', timeZone: TZ }).format(now));
+    greetingFormats = greetingFormats || {
+      hour: new Intl.DateTimeFormat('es-AR', { hour: 'numeric', hourCycle: 'h23', timeZone: TZ }),
+      date: new Intl.DateTimeFormat('es-AR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: TZ })
+    };
+    const hour = Number(greetingFormats.hour.format(now));
     const hello = hour >= 5 && hour < 13 ? 'Buen día' : (hour >= 13 && hour < 20 ? 'Buenas tardes' : 'Buenas noches');
-    const date = new Intl.DateTimeFormat('es-AR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: TZ }).format(now).replace(',', '');
+    const date = greetingFormats.date.format(now).replace(',', '');
     const n = pendingCount();
     nodes.greetingTitle.textContent = `${hello}, ${state.userName || 'La Jamonera'}`;
     const status = !state.initialized && !state.reports.length && !n ? '' : (n ? ` · ${n} ${n === 1 ? 'tema' : 'temas'} para revisar` : ' · Todo en orden');
