@@ -1926,15 +1926,23 @@ REGLAS:
           spinner?.classList.remove('d-none');
           icon?.classList.add('d-none');
 
-          const updatedReport = await addCommentToReport(report, activeReplyCommentId || null, {
-            inlineData: { userId, text, pin },
-            sourceReport: findReportById(report.id) || report,
-            reloadBoard: false
-          });
-
-          spinner?.classList.add('d-none');
-          icon?.classList.remove('d-none');
-          sendBtn.removeAttribute('disabled');
+          // Si el guardado falla (se cortó la conexión), el botón vuelve a quedar disponible y el texto no se pierde.
+          // Antes quedaba deshabilitado con el spinner hasta cerrar y volver a abrir el informe.
+          let updatedReport = null;
+          try {
+            updatedReport = await addCommentToReport(report, activeReplyCommentId || null, {
+              inlineData: { userId, text, pin },
+              sourceReport: findReportById(report.id) || report,
+              reloadBoard: false
+            });
+          } catch (error) {
+            console.error('[Informes] No se pudo guardar el comentario.', error);
+            window.laJamoneraNotify?.show({ type: 'error', title: 'No se pudo guardar el comentario', message: 'Revisá la conexión y volvé a intentar.' });
+          } finally {
+            spinner?.classList.add('d-none');
+            icon?.classList.remove('d-none');
+            sendBtn.removeAttribute('disabled');
+          }
 
           if (!updatedReport) {
             return;
@@ -2316,8 +2324,14 @@ REGLAS:
     });
     if (!confirmation.isConfirmed) return false;
     const path = getReportPath(report);
-    await window.dbLaJamoneraRest.write(path, null);
-    await window.dbLaJamoneraRest.write(`/informes_index/${report.year}/${report.month}/${report.day}/${report.id}`, null);
+    try {
+      await window.dbLaJamoneraRest.write(path, null);
+      await window.dbLaJamoneraRest.write(`/informes_index/${report.year}/${report.month}/${report.day}/${report.id}`, null);
+    } catch (error) {
+      // Antes el error no se mostraba: el informe seguía en pantalla y no se sabía si se había borrado.
+      console.error('[Informes] No se pudo eliminar el informe.', error);
+      await openIosSwal({ title: 'No se pudo eliminar', html: `<p>${escapeHtml(error?.message || 'Revisá la conexión y volvé a intentar.')}</p>`, icon: 'error', confirmButtonText: 'Entendido' });
+    }
     await loadReportsBoard();
   };
 
