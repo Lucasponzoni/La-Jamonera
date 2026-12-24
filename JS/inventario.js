@@ -1120,6 +1120,76 @@
     state.inventario.config.providers = providers;
   };
 
+  // «Huella» de los lotes de un registro: qué lotes hay, cuánto queda en cada uno y cuántos movimientos tiene.
+  // Las ventas del POS (~100 por día), Producción y el autoegreso descuentan lotes del lado del servidor; si el
+  // registro en memoria ya no coincide con el de la base, guardarlo reescribiría el lote entero y borraría esos
+  // descuentos y movimientos.
+  const recordFingerprint = (record) => JSON.stringify((Array.isArray(record?.entries) ? record.entries : [])
+    .filter((entry) => entry && typeof entry === 'object')
+    .map((entry) => {
+      const base = Number.isFinite(Number(entry.availableBase)) ? Number(entry.availableBase) : toBase(getAvailableQty(entry), entry.unit || 'kilos');
+      const count = (key) => (Array.isArray(entry[key]) ? entry[key].length : 0);
+      return [String(entry.id || ''), Math.round(Number(base || 0) * 100) / 100, count('productionUsage'), count('movementHistory'), count('expiryResolutions')];
+    })
+    .sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)));
+  const EMPTY_FINGERPRINT = recordFingerprint({ entries: [] });
+  const rememberFingerprint = (id, record) => {
+    state.recordFingerprints = state.recordFingerprints || {};
+    state.recordFingerprints[id] = recordFingerprint(record);
+  };
+  const readFreshRecord = async (id) => {
+    window.dbLaJamoneraRest?.clearCache?.(`/inventario/items/${id}`);
+    return safeObject(await window.dbLaJamoneraRest.read(`/inventario/items/${id}`));
+  };
+  const mapLimit = async (list, limit, fn) => {
+    const out = new Array(list.length);
+    let next = 0;
+    const worker = async () => {
+      while (next < list.length) {
+        const i = next++;
+        out[i] = await fn(list[i], i);
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(limit, list.length) }, worker));
+    return out;
+  };
+  const configSignature = (config) => {
+    try { return JSON.stringify(config || {}); } catch (_) { return ''; }
+  };
+  // Inventario nunca edita las fórmulas de adobo ni las tablas de desposte: al reescribir la config se toman las de
+  // la base, así no se pisan cambios hechos desde otra pantalla o herramienta mientras esta sesión estaba abierta.
+  const writeInventarioConfig = async () => {
+    const config = { ...safeObject(state.inventario.config) };
+    try {
+      window.dbLaJamoneraRest?.clearCache?.('/inventario/config');
+      const fresh = safeObject(await window.dbLaJamoneraRest.read('/inventario/config'));
+      ['adobos', 'desposte'].forEach((key) => {
+        if (fresh[key] !== undefined) config[key] = fresh[key];
+        else delete config[key];
+      });
+      Object.keys(fresh).forEach((key) => { if (!(key in config)) config[key] = fresh[key]; });
+    } catch (error) {
+      console.warn('[Inventario] No se pudo releer la config antes de guardarla.', error);
+    }
+    await window.dbLaJamoneraRest.write('/inventario/config', config);
+    state.inventario.config = config;
+    state.configSignature = configSignature(config);
+  };
+
+  // Para los guardados que no tenían manejo de error (la promesa rechazada quedaba sin aviso): avisa y devuelve false.
+  const persistOrAlert = async (options) => {
+    try {
+      await persistInventario(options);
+      return true;
+    } catch (error) {
+      await openIosSwal({ title: 'No se pudo guardar', html: `<p>${escapeHtml(error?.message || 'Ocurrió un error guardando el inventario.')}</p>`, icon: 'error', confirmButtonText: 'Entendido' });
+      if (error?.code === 'inventario_conflicto' && state.view === 'editor' && state.selectedIngredientId) {
+        renderEditor(state.selectedIngredientId, state.editorDraft);
+      }
+      return false;
+    }
+  };
+
   const persistInventario = async (options = {}) => {
     if (state.loadFailed) {
       // Con el inventario sin cargar, guardar reemplazaría la configuración real (proveedores, adobos, desposte) por vacíos.
@@ -1129,23 +1199,75 @@
     await window.laJamoneraReady;
     // Sólo config (umbrales globales, proveedores): no se tocan los registros.
     if (options.configOnly) {
-      await window.dbLaJamoneraRest.write('/inventario/config', state.inventario.config || {});
+      await writeInventarioConfig();
       return;
     }
     const itemIds = [...new Set((Array.isArray(options.itemIds) ? options.itemIds : []).map(normalizeValue).filter(Boolean))];
     if (itemIds.length) {
-      await window.dbLaJamoneraRest.write('/inventario/config', state.inventario.config || {});
-      for (const itemId of itemIds) {
+      // Primero se relee cada registro de la base. Si alguien lo cambió desde que se cargó (ventas del POS,
+      // Producción, autoegreso, otro usuario) no se guarda nada: se cargan los datos nuevos y se pide repetir.
+      const fresh = await mapLimit(itemIds, 4, (id) => readFreshRecord(id));
+      const fingerprints = state.recordFingerprints || {};
+      const changed = [];
+      itemIds.forEach((id, i) => {
+        if (state.inventario.items?.[id]?.__indexLite) return;
+        const base = fingerprints[id] ?? EMPTY_FINGERPRINT;
+        if (recordFingerprint(fresh[i]) !== base) changed.push(i);
+      });
+      if (changed.length) {
+        // Se descarta el cambio en memoria de todos los registros de este guardado (no se escribió ninguno).
+        itemIds.forEach((id, i) => {
+          state.inventario.items[id] = fresh[i];
+          rememberFingerprint(id, fresh[i]);
+          state.inventoryDetailLoaded[id] = true;
+          const ingredient = state.ingredientes[id];
+          if (ingredient) normalizeInventoryRecordForIngredient(ingredient);
+        });
+        rebuildInventarioIndexes();
+        const names = changed.map((i) => capitalize(state.ingredientes[itemIds[i]]?.name || itemIds[i]));
+        const error = new Error(`Mientras tenías esto abierto hubo movimientos nuevos en ${names.join(', ')} (ventas del local, producción o autoegreso). Ya se cargaron los datos actualizados: revisá y volvé a guardar.`);
+        error.code = 'inventario_conflicto';
+        throw error;
+      }
+      // La config (37 kB, proveedores incluidos) se reescribe sólo si cambió: antes cada ingreso la escribía y, con
+      // la pantalla abierta un rato, devolvía los proveedores a como estaban al cargar.
+      if (configSignature(state.inventario.config) !== state.configSignature) await writeInventarioConfig();
+      const records = itemIds.map((itemId, i) => {
         let record = { ...safeObject(state.inventario.items?.[itemId]) };
         // Registro "liviano" del índice (sin lotes): se combina con el detalle completo para no borrar lotes.
         if (record.__indexLite) {
-          const base = safeObject(await window.dbLaJamoneraRest.read(`/inventario/items/${itemId}`));
           ['__indexLite', 'entries', 'entriesCount', 'expiredEntries', 'expiringEntries', 'hasFrozenEntries'].forEach((k) => delete record[k]);
-          record = { ...base, ...record };
+          record = { ...fresh[i], ...record };
+          // El stock del índice puede estar atrasado (ventas del POS posteriores): se recalcula con los lotes reales.
+          if (Array.isArray(record.entries) && record.entries.length) {
+            record.hasEntries = true;
+            recomputeRecordStock(record, record.stockUnit || 'kilos');
+          }
           state.inventario.items[itemId] = record;
         }
         delete record.__indexLite;
-        await window.dbLaJamoneraRest.write(`/inventario/items/${itemId}`, record);
+        return record;
+      });
+      const written = new Set();
+      try {
+        await mapLimit(itemIds, 4, async (itemId, i) => {
+          await window.dbLaJamoneraRest.write(`/inventario/items/${itemId}`, records[i]);
+          rememberFingerprint(itemId, records[i]);
+          written.add(itemId);
+        });
+      } catch (error) {
+        // Lo que no se llegó a guardar vuelve a lo que hay en la base. Antes quedaba en memoria el cambio fallido
+        // (p. ej. el ingreso nuevo): reintentar decía «Ingreso duplicado» y el guardado siguiente lo escribía igual.
+        await mapLimit(itemIds.filter((id) => !written.has(id)), 4, async (id) => {
+          const current = await readFreshRecord(id).catch(() => fresh[itemIds.indexOf(id)]);
+          state.inventario.items[id] = current;
+          rememberFingerprint(id, current);
+          state.inventoryDetailLoaded[id] = true;
+          const ingredient = state.ingredientes[id];
+          if (ingredient) normalizeInventoryRecordForIngredient(ingredient);
+        });
+        rebuildInventarioIndexes();
+        throw error;
       }
       return;
     }
@@ -1307,8 +1429,12 @@
       },
       items: safeObject(inv?.items)
     };
+    // Huella de cada registro tal como vino de la base (ver persistInventario). Del índice vienen sin lotes.
+    state.recordFingerprints = {};
+    if (state.fullInventoryLoaded) Object.entries(state.inventario.items).forEach(([id, record]) => rememberFingerprint(id, record));
     Object.values(state.ingredientes).forEach((ingredient) => normalizeInventoryRecordForIngredient(ingredient));
     normalizeProvidersConfig();
+    state.configSignature = configSignature(state.inventario.config);
     rebuildInventarioIndexes();
     cargarPosSync();
   };
@@ -1422,6 +1548,7 @@
       const detail = safeObject(await window.dbLaJamoneraRest.read(`/inventario/items/${id}`));
       if (Object.keys(detail).length) {
         state.inventario.items[id] = detail;
+        rememberFingerprint(id, detail);
         const ingredient = state.ingredientes[id];
         if (ingredient) normalizeInventoryRecordForIngredient(ingredient);
         state.inventoryDetailLoaded[id] = true;
@@ -2953,7 +3080,7 @@
     next.lowThresholdMode = result.value.low == null ? 'global' : 'custom';
     next.expiringSoonDays = result.value.days;
     state.inventario.items[ingredientId] = next;
-    await persistInventario({ itemIds: [ingredientId] });
+    if (!(await persistOrAlert({ itemIds: [ingredientId] }))) return;
     renderList();
 
     if (state.selectedIngredientId === ingredientId && state.view === 'editor') {
@@ -3093,7 +3220,12 @@
     const tabla = despostePara(ingredientId);
     const records = {};
     const leer = async (id) => {
-      if (!records[id]) records[id] = safeObject(await db.read(`/inventario/items/${id}`));
+      if (!records[id]) {
+        // Lectura sin caché: los cortes pueden haber vendido o producido recién. Queda como referencia para que
+        // persistInventario detecte si cambian antes de guardar.
+        records[id] = await readFreshRecord(id);
+        rememberFingerprint(id, records[id]);
+      }
       records[id].entries = Array.isArray(records[id].entries) ? records[id].entries : [];
       return records[id];
     };
@@ -3537,7 +3669,7 @@
       updatedAt: Date.now()
     };
     state.inventario.items[ingredientId] = record;
-    await persistInventario({ itemIds: [ingredientId] });
+    if (!(await persistOrAlert({ itemIds: [ingredientId] }))) return false;
     return true;
   };
 
@@ -4851,7 +4983,7 @@
 
     state.inventario.items[ingredientId] = record;
     rebuildInventarioIndexes();
-    await persistInventario({ itemIds: [ingredientId] });
+    if (!(await persistOrAlert({ itemIds: [ingredientId] }))) return false;
     return true;
   };
 
@@ -4992,7 +5124,7 @@
     recomputeRecordStock(record, record.stockUnit || entry.unit || 'kilos');
     state.inventario.items[ingredientId] = record;
     rebuildInventarioIndexes();
-    await persistInventario({ itemIds: [ingredientId] });
+    if (!(await persistOrAlert({ itemIds: [ingredientId] }))) return false;
     return true;
   };
 
@@ -6984,7 +7116,7 @@
       recomputeRecordStock(targetRecord, newUnit);
       state.inventario.items[itemId] = targetRecord;
       rebuildInventarioIndexes();
-      await persistInventario({ itemIds: [itemId] });
+      if (!(await persistOrAlert({ itemIds: [itemId] }))) return;
       await openIosSwal({
         title: 'Unidad actualizada',
         html: `<p>Se cambiaron <strong>${entries.length}</strong> ingreso(s) a <strong>${escapeHtml(getMeasureLabel(newUnit))}</strong>.</p>`,
@@ -7616,7 +7748,24 @@
     return 0;
   };
 
-  const resolveExpiredEntryStock = async ({ ingredientId, entryId, resolutionType, qtyKg }) => {
+  // Si el lote cambió en la base mientras tanto (venta del local, producción), se reintenta una vez con los datos
+  // nuevos que ya cargó persistInventario. Cualquier error vuelve como { ok: false } en vez de cortar el lote masivo.
+  const resolveExpiredEntryStock = async (params) => {
+    try {
+      return await resolveExpiredEntryStockOnce(params);
+    } catch (error) {
+      if (error?.code === 'inventario_conflicto') {
+        try {
+          return await resolveExpiredEntryStockOnce(params);
+        } catch (retryError) {
+          return { ok: false, message: normalizeValue(retryError?.message) || 'No se pudo resolver el lote vencido.' };
+        }
+      }
+      return { ok: false, message: normalizeValue(error?.message) || 'No se pudo resolver el lote vencido.' };
+    }
+  };
+
+  const resolveExpiredEntryStockOnce = async ({ ingredientId, entryId, resolutionType, qtyKg }) => {
     await ensureInventoryRecordDetail(ingredientId);
     const record = getRecord(ingredientId);
     const entries = Array.isArray(record.entries) ? [...record.entries] : [];
