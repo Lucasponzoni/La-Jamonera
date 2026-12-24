@@ -2513,7 +2513,17 @@
     }
   };
   const ensureReservationForPlan = async (plan) => {
-    if (!plan?.locks?.length) return;
+    if (!plan?.locks?.length) {
+      // Sin nada que reservar (p. ej. todo con stock infinito) no queda bloqueada la reserva anterior.
+      if (state.activeReservationId) await releaseReservation('refresh');
+      return;
+    }
+    // Mismo plan que la reserva vigente (mismos lotes y cantidades): no se reescribe nada.
+    const current = state.activeReservationId ? safeObject(state.reservas?.[state.activeReservationId]) : null;
+    if (current && current.status === 'active'
+      && normalizeValue(current.recipeId) === normalizeValue(plan.recipeId)
+      && Number(current.expiresAt || 0) - nowTs() > 60 * 1000
+      && JSON.stringify(current.locks || []) === JSON.stringify(plan.locks)) return;
     if (state.activeReservationId) await releaseReservation('refresh');
     const reservationId = makeId('reserva');
     const reservation = {
@@ -2549,6 +2559,47 @@
         renderList();
       }
     }, 5000);
+  };
+  // La reserva se actualiza en serie y con una pausa: antes cada tecla de la cantidad liberaba y creaba una reserva
+  // (2 escrituras por tecla) y, al pisarse esas llamadas, quedaban reservas activas huérfanas que durante 10 minutos
+  // le restaban stock disponible a los demás usuarios.
+  let reservationSyncChain = Promise.resolve();
+  let reservationSyncTimer = null;
+  let reservationSyncPlan = null;
+  const isReservationTargetActive = (plan) => Boolean(plan?.recipeId)
+    && state.view === 'editor'
+    && state.editorMode !== 'view'
+    && !state.loteAntiguo
+    && normalizeValue(state.activeRecipeId) === normalizeValue(plan.recipeId);
+  const syncReservationForPlan = (plan) => {
+    reservationSyncChain = reservationSyncChain
+      .catch(() => {})
+      .then(() => (isReservationTargetActive(plan) ? ensureReservationForPlan(plan) : null));
+    return reservationSyncChain;
+  };
+  const cancelReservationSync = () => {
+    if (reservationSyncTimer) clearTimeout(reservationSyncTimer);
+    reservationSyncTimer = null;
+    reservationSyncPlan = null;
+  };
+  const scheduleReservationSync = (plan, delayMs = 800) => {
+    reservationSyncPlan = plan;
+    if (reservationSyncTimer) clearTimeout(reservationSyncTimer);
+    reservationSyncTimer = setTimeout(() => {
+      const target = reservationSyncPlan;
+      reservationSyncTimer = null;
+      reservationSyncPlan = null;
+      syncReservationForPlan(target).catch((error) => console.warn('[Producción] No se pudo actualizar la reserva de stock.', error));
+    }, delayMs);
+  };
+  // Aplica ya la reserva pendiente y espera a que termine (antes de guardar borrador o confirmar).
+  const flushReservationSync = async () => {
+    if (reservationSyncTimer) {
+      const target = reservationSyncPlan;
+      cancelReservationSync();
+      if (target) syncReservationForPlan(target);
+    }
+    await reservationSyncChain.catch(() => {});
   };
   // Cada borrador es una fila propia: se escribe o borra sólo ése. Antes se guardaba la colección entera con la copia
   // local y el servidor borraba los borradores que otros usuarios habían creado desde la última lectura.
@@ -8785,7 +8836,8 @@
   };
   const saveEditorDraft = async () => {
     const recipe = state.recetas[state.activeRecipeId];
-    if (!recipe || !state.editorPlan) return;
+    if (!recipe || !state.editorPlan || state.loteAntiguo) return;
+    await flushReservationSync();
     const qty = parsePositive(nodes.editor.querySelector('#produccionQtyInput')?.value, state.editorPlan.qtyKg || 1);
     const productionDate = normalizeValue(nodes.editor.querySelector('#produccionDateInput')?.value) || toIsoDate();
     const observations = normalizeValue(nodes.editor.querySelector('#produccionObsInput')?.value);
@@ -8896,7 +8948,11 @@
     state.lotCollapseState = {};
     state.editorPlan = buildPlanForRecipe(recipe, initialQty, initialDate, { sinTrazabilidad: state.sinTrazabilidad, skipTraceIngredients: state.skipTraceIngredients, loteAntiguo: state.loteAntiguo });
     // Lote antiguo no reserva stock (no se descuenta nada).
-    if (!isViewOnly && !state.loteAntiguo) await ensureReservationForPlan(state.editorPlan);
+    if (!isViewOnly && !state.loteAntiguo) {
+      const initialPlan = state.editorPlan;
+      reservationSyncChain = reservationSyncChain.catch(() => {}).then(() => ensureReservationForPlan(initialPlan));
+      await reservationSyncChain;
+    }
     state.activeDraftId = isViewOnly ? '' : (ownDraft?.id || state.activeDraftId);
     nodes.editor.innerHTML = `
       <div class="recetas-editor-header produccion-editor-header">
@@ -8973,6 +9029,11 @@
               : '<sl-button variant="default" id="produccionSaveDraftBtn" type="button"><i slot="prefix" class="fa-solid fa-floppy-disk"></i><span>Guardar borrador</span></sl-button><sl-button variant="success" id="produccionConfirmBtn" type="button"><i slot="prefix" class="fa-solid fa-check"></i><span>Confirmar producción</span></sl-button>')}
         </div>
       </section>`;
+    // Los listeners sobre el contenedor del editor (que no se recrea) se quitan al volver a abrirlo: antes se
+    // acumulaban uno por apertura y cada clic o búsqueda en el historial se procesaba N veces.
+    nodes.editor.__renderAbort?.abort();
+    const editorAbort = new AbortController();
+    nodes.editor.__renderAbort = editorAbort;
     const qtyInput = nodes.editor.querySelector('#produccionQtyInput');
     const dateInput = nodes.editor.querySelector('#produccionDateInput');
     const qtyHelp = nodes.editor.querySelector('#produccionQtyHelp');
@@ -9097,6 +9158,12 @@
     const lotsWrap = nodes.editor.querySelector('#produccionLotsBreakdown');
     const confirmBtn = nodes.editor.querySelector('#produccionConfirmBtn');
     const recipeHistoryState = { search: '', range: '', page: 1 };
+    let recipeHistoryRangePicker = null;
+    editorAbort.signal.addEventListener('abort', () => {
+      clearTimeout(recipeHistoryState.timer);
+      recipeHistoryRangePicker?.destroy?.();
+      recipeHistoryRangePicker = null;
+    });
     const RECIPE_HISTORY_PAGE = 10;
     const getRecipeHistoryRows = () => {
       // Rango por fecha de PRODUCCIÓN; búsqueda por código, fechas (aaaa-mm-dd y dd-mm-aaaa), lote, responsable y kilos.
@@ -9187,7 +9254,7 @@
     const renderRecipeHistory = () => {
       const filteredRows = getRecipeHistoryRows();
       const node = nodes.editor.querySelector('#produccionRecipeHistory');
-      if (!node) return;
+      if (!node || state.editorRenderSeq !== editorRenderSeq) return;
       const pages = Math.max(1, Math.ceil(filteredRows.length / RECIPE_HISTORY_PAGE));
       recipeHistoryState.page = Math.min(Math.max(1, recipeHistoryState.page), pages);
       const rows = filteredRows.slice((recipeHistoryState.page - 1) * RECIPE_HISTORY_PAGE, recipeHistoryState.page * RECIPE_HISTORY_PAGE);
@@ -9219,6 +9286,9 @@
         const resolvedTraceHtml = traceHtml || (!isCollapsed && hasTracePreview ? renderTraceLoadingRow(10) : '');
         return `<tr class="inventario-row-tone ${index % 2 === 0 ? 'is-even-row' : 'is-odd-row'}"><td><div class="d-flex align-items-center gap-2">${hasTracePreview ? `<sl-button size="small" variant="default" type="button" class="lj-icon-btn inventario-threshold-btn" data-recipe-prod-collapse="${escapeHtml(item.id || '')}" title="${isCollapsed ? 'Descolapsar' : 'Colapsar'}" aria-label="${isCollapsed ? 'Descolapsar' : 'Colapsar'}"><i class="fa-solid ${isRegistroDetailLoading(item) ? 'fa-circle-notch fa-spin' : (isCollapsed ? 'fa-expand' : 'fa-compress')}"></i></sl-button>` : ''}<span class="is-code">${escapeHtml(item.id || '-')}</span></div></td><td>${renderProductionDateCell(item)}</td><td>${escapeHtml(capitalize(item.recipeTitle || '-'))}</td><td class="is-num">${Number(item.quantityKg || 0).toFixed(2)} kg</td><td><span class="produccion-responsable-wrap"><strong>${escapeHtml(manager.name)}</strong><small>${escapeHtml(manager.role)}</small></span></td><td class="produccion-vto-cell">${renderProductExpiryCell(item)}</td><td><sl-button size="small" variant="default" type="button" class="inventario-threshold-btn" data-recipe-prod-trace="${escapeHtml(item.id || '')}"><img slot="prefix" src="./IMG/family-tree-icon-no-bg.svg" alt="" style="width:14px;height:14px"><span>Trazabilidad</span></sl-button></td><td><div class="produccion-planilla-actions"><sl-button size="small" variant="default" type="button" class="inventario-threshold-btn" data-recipe-prod-planilla="${escapeHtml(item.id || '')}" ${planillaDisabled}><i slot="prefix" class="fa-regular fa-file-lines"></i><span>Planilla</span></sl-button><sl-button size="small" variant="default" type="button" class="lj-icon-btn inventario-threshold-btn" data-recipe-prod-qr-print="${escapeHtml(item.id || '')}" title="Imprimir QR"><i class="fa-solid fa-qrcode"></i></sl-button></div></td><td>${renderTraceAttachmentsBtnHtml(item, traceRows, 'data-recipe-prod-trace-images')}</td><td><sl-button size="small" variant="default" type="button" class="lj-icon-btn is-danger inventario-threshold-btn" data-recipe-prod-delete="${escapeHtml(item.id || '')}" title="Eliminar" aria-label="Eliminar"><i class="fa-solid fa-trash"></i></sl-button></td></tr>${resolvedTraceHtml}`;
       }).join('');
+      // El calendario anterior se destruye: si no, cada redibujo dejaba otro calendario colgado en la página.
+      recipeHistoryRangePicker?.destroy?.();
+      recipeHistoryRangePicker = null;
       node.innerHTML = `
         <div class="inventario-table-head enhanced">
           <sl-input id="produccionRecipeHistorySearch" type="search" autocomplete="off" placeholder="Buscar por producción" value="${escapeHtml(recipeHistoryState.search)}"><i slot="prefix" class="fa-solid fa-magnifying-glass"></i></sl-input>
@@ -9267,7 +9337,7 @@
         const locale = window.flatpickr.l10ns?.es || undefined;
         const dayMap = getRecipeCalendarKgMap();
         disableCalendarSuggestions(rangeNode);
-        window.flatpickr(rangeNode, {
+        recipeHistoryRangePicker = window.flatpickr(rangeNode, {
           locale,
           mode: 'range',
           dateFormat: 'Y-m-d',
@@ -9293,6 +9363,9 @@
       }
     };
     const updateEditorPlan = async (formatInput = false) => {
+      // Llamadas solapadas (tipeo, cambio de fecha): sólo la última pinta el plan; una respuesta vieja no pisa la nueva.
+      state.editorPlanSeq = Number(state.editorPlanSeq || 0) + 1;
+      const planSeq = state.editorPlanSeq;
       const productionDate = normalizeValue(dateInput.value) || toIsoDate();
       analysis = analyzeRecipe(recipe, productionDate);
       const hasOnlyInfiniteStockForDate = Array.isArray(analysis.requirements) && analysis.requirements.length && analysis.requirements.every((item) => item.infiniteStock);
@@ -9315,6 +9388,7 @@
       if (batchHintNode && window.laJamoneraBatchAdobo && !state.loteAntiguo) {
         let adobos = {};
         try { adobos = await window.laJamoneraBatchAdobo.adobos(); } catch (error) { adobos = {}; }
+        if (planSeq !== state.editorPlanSeq || state.editorRenderSeq !== editorRenderSeq) return;
         const deseado = Math.max(Number(state.editorDesiredQty || 0), parsePositive(qtyInput.value, 0));
         const faltanAdobo = (analysis.requirements || [])
           .filter((req) => adobos[normalizeValue(req.ingredientId)])
@@ -9361,7 +9435,7 @@
       }
       state.editorPlan = buildPlanForRecipe(recipe, qty, productionDate, { sinTrazabilidad: state.sinTrazabilidad, skipTraceIngredients: state.skipTraceIngredients, loteAntiguo: state.loteAntiguo });
       lotsWrap.innerHTML = buildLotsBreakdownHtml(state.editorPlan);
-      renderRecipeHistory();
+      // El historial de la receta no depende de la cantidad ni de la fecha: ya no se redibuja en cada tecla.
       const expiredLotsCount = state.editorPlan.ingredientPlans.reduce((acc, row) => acc + row.lots.filter((lot) => lot.status === 'expired' && Number(lot.takeQty || 0) > 0.0001).length, 0);
       // Lote antiguo: nunca bloquea por validez ni por vencidos (sólo asigna lotes 'ok' históricos).
       const canConfirm = !isViewOnly && (state.editorPlan.isValid || state.sinTrazabilidad || state.loteAntiguo) && qty > 0 && (state.loteAntiguo || expiredLotsCount === 0);
@@ -9391,7 +9465,7 @@
       // Panel con lista detallada de ingredientes y su estado de cobertura.
       // Se muestra cuando qty=0 o cuando hay faltantes, así el usuario ve qué bloquea.
       renderMissingPanel(qty);
-      if (!isViewOnly && !state.loteAntiguo) await ensureReservationForPlan(state.editorPlan);
+      if (!isViewOnly && !state.loteAntiguo) scheduleReservationSync(state.editorPlan);
     };
     nodes.editor.addEventListener('click', async (event) => {
       if (state.editorRenderSeq !== editorRenderSeq) return;
@@ -9759,7 +9833,7 @@
           await openIosSwal({ title: 'Visor no disponible', html: '<p>No se pudo abrir el visor de imágenes.</p>', icon: 'warning', confirmButtonText: 'Entendido' });
         }
       }
-    });
+    }, { signal: editorAbort.signal });
     nodes.editor.addEventListener('input', (event) => {
       const searchNode = event.target.closest('#produccionRecipeHistorySearch');
       if (!searchNode) return;
@@ -9767,17 +9841,17 @@
       recipeHistoryState.page = 1;
       clearTimeout(recipeHistoryState.timer);
       recipeHistoryState.timer = setTimeout(renderRecipeHistory, 180);
-    });
+    }, { signal: editorAbort.signal });
     nodes.editor.addEventListener('click', (event) => {
       const pageBtn = event.target.closest('[data-recipe-history-page]');
       if (!pageBtn || pageBtn.disabled) return;
       recipeHistoryState.page += pageBtn.dataset.recipeHistoryPage === 'next' ? 1 : -1;
       renderRecipeHistory();
       nodes.editor.querySelector('#produccionRecipeHistory')?.scrollIntoView({ block: 'start', behavior: 'smooth' });
-    });
+    }, { signal: editorAbort.signal });
     if (window.flatpickr) {
       const locale = window.flatpickr.l10ns?.es || undefined;
-      window.flatpickr(dateInput, {
+      const datePicker = window.flatpickr(dateInput, {
         locale,
         dateFormat: 'Y-m-d',
         altInput: true,
@@ -9790,6 +9864,7 @@
           await updateEditorPlan();
         }
       });
+      editorAbort.signal.addEventListener('abort', () => datePicker?.destroy?.());
     } else {
       // Sin flatpickr el input queda como texto plano: recalculamos igual.
       dateInput.addEventListener('change', async () => { await updateEditorPlan(); });
@@ -9812,9 +9887,15 @@
       await updateEditorPlan(true);
     };
     nodes.editor.addEventListener('click', nodes.editor.__batchClick);
-    qtyInput.addEventListener('input', async () => { rememberDesiredQty(); await updateEditorPlan(); });
-    qtyInput.addEventListener('change', async () => { rememberDesiredQty(); await updateEditorPlan(); });
-    qtyInput.addEventListener('blur', async () => { rememberDesiredQty(); await updateEditorPlan(); });
+    // Mientras se tipea se recalcula con una pausa corta (antes, un recálculo completo por tecla).
+    let qtyInputTimer = null;
+    qtyInput.addEventListener('input', () => {
+      rememberDesiredQty();
+      clearTimeout(qtyInputTimer);
+      qtyInputTimer = setTimeout(() => { updateEditorPlan(); }, 250);
+    });
+    qtyInput.addEventListener('change', async () => { clearTimeout(qtyInputTimer); rememberDesiredQty(); await updateEditorPlan(); });
+    qtyInput.addEventListener('blur', async () => { clearTimeout(qtyInputTimer); rememberDesiredQty(); await updateEditorPlan(); });
     nodes.editor.querySelector('#produccionQtyMaxBtn').addEventListener('click', async () => {
       const productionDate = normalizeValue(dateInput.value) || toIsoDate();
       analysis = analyzeRecipe(recipe, productionDate);
@@ -10102,6 +10183,7 @@
       // había descontado). Después de guardarlo la producción YA existe: un error en los pasos siguientes se avisa
       // como advertencia; antes se mostraba «No se pudo confirmar» y al reintentar se duplicaba la producción y el
       // descuento de stock.
+      await flushReservationSync();
       let productionId = '';
       let inventoryTouched = false;
       let registroSaved = false;
@@ -10348,6 +10430,12 @@
         if (result.isDismissed) return;
         if (result.isConfirmed) await saveEditorDraft();
         if (!result.isConfirmed && !result.isDenied) return;
+        if (result.isDenied) {
+          // «No guardar»: se suelta el stock reservado (antes quedaba bloqueado 10 minutos para los demás).
+          cancelReservationSync();
+          await flushReservationSync();
+          await releaseReservation('discarded').catch((error) => console.warn('[Producción] No se pudo liberar la reserva.', error));
+        }
       } else {
         const result = await openIosSwal({
           title: '¿Deseás salir de esta visualización?',
@@ -10359,6 +10447,7 @@
         });
         if (!result.isConfirmed) return;
       }
+      cancelReservationSync();
       state.activeRecipeId = '';
       state.editorMode = 'produce';
       state.sinTrazabilidad = false;
@@ -13258,9 +13347,14 @@
   });
   LJModal.on(produccionModal, 'hidden', async () => {
     state.modalBootstrapping = false;
-    if (state.activeRecipeId && state.editorMode !== 'view') {
-      await saveEditorDraft();
+    if (state.activeRecipeId && state.editorMode !== 'view' && state.view === 'editor') {
+      try {
+        await saveEditorDraft();
+      } catch (error) {
+        console.warn('[Producción] No se pudo guardar el borrador al cerrar.', error);
+      }
     }
+    cancelReservationSync();
     const keepXlsxSession = state.dispatchXlsxMode && hasDispatchXlsxDraftChanges(state.dispatchXlsxDraft);
     state.dispatchXlsxPendingResume = keepXlsxSession;
     state.activeRecipeId = '';
