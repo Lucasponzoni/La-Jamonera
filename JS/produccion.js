@@ -3597,7 +3597,8 @@
       script.dataset.loaded = 'true';
       resolve(true);
     };
-    script.onerror = () => resolve(false);
+    // Se quita el <script> fallido: si queda en la página, el próximo intento espera un evento que ya no llega.
+    script.onerror = () => { script.remove(); resolve(false); };
     document.head.appendChild(script);
   });
   const loadScriptFromSources = async (sources, idPrefix) => {
