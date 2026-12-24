@@ -4384,7 +4384,10 @@ Datos receta: ${JSON.stringify({ title, ingredients })}`
     state.pendingNewRecipeId = ''; // receta nueva de verdad: no reusar el id de un intento anterior
     renderEditor();
   });
-  emptyCreateRecipeBtn?.addEventListener('click', () => renderEditor());
+  emptyCreateRecipeBtn?.addEventListener('click', () => {
+    state.pendingNewRecipeId = ''; // igual que «Nueva receta»: no reusar el id de un guardado fallido
+    renderEditor();
+  });
 
   recetasData?.addEventListener('click', async (event) => {
     const printRecipesModalBtn = event.target.closest('#printRecipesBtn');
