@@ -1141,7 +1141,11 @@
   // Una exportación a la vez: un segundo clic mientras se baja ExcelJS o se arma el archivo lo descargaba dos veces.
   let styledExcelBusy = false;
   const exportStyledExcel = async (options) => {
-    if (styledExcelBusy) return;
+    if (styledExcelBusy) {
+      // Se avisa en vez de ignorar el clic en silencio (puede ser otra exportación distinta).
+      await openIosSwal({ title: 'Excel en preparación', html: '<p>Ya se está generando un Excel. Esperá a que se descargue y probá de nuevo.</p>', icon: 'info', confirmButtonText: 'Entendido' });
+      return;
+    }
     styledExcelBusy = true;
     try {
       await runStyledExcelExport(options);
@@ -3611,67 +3615,6 @@
     }, { once: true });
   };
 
-  const exportProductionExcel = async (registro) => {
-    if (!window.ExcelJS) return;
-    const wb = new window.ExcelJS.Workbook();
-    const ws = wb.addWorksheet('Producción');
-    ws.columns = [
-      { header: 'Producción', key: 'id', width: 22 },
-      { header: 'Fecha y hora', key: 'fechaHora', width: 20 },
-      { header: 'Producto', key: 'producto', width: 24 },
-      { header: 'Cantidad kg', key: 'kg', width: 14 },
-      { header: 'Responsable', key: 'responsable', width: 24 },
-      { header: 'Puesto', key: 'puesto', width: 18 },
-      { header: 'Ingrediente', key: 'ingrediente', width: 24 },
-      { header: 'Lote', key: 'lote', width: 22 },
-      { header: 'Tomado', key: 'cantidad', width: 14 },
-      { header: 'Quedó', key: 'restante', width: 14 },
-      { header: 'Proveedor', key: 'proveedor', width: 20 }
-    ];
-    const manager = getManagerLabel(registro);
-    (registro.lots || []).forEach((item) => {
-      (item.lots || []).forEach((lot) => {
-        const totalBefore = Number(lot.availableQty || 0);
-        const used = Number(lot.takeQty || 0);
-        ws.addRow({
-          id: registro.id,
-          fechaHora: formatDateTime(registro.createdAt),
-          producto: registro.recipeTitle,
-          kg: Number(registro.quantityKg || 0),
-          responsable: manager.name,
-          puesto: manager.role,
-          ingrediente: item.ingredientName || item.ingredientId,
-          lote: lot.entryId,
-          cantidad: `${used.toFixed(2)} ${lot.unit || ''}`,
-          restante: `${Math.max(0, totalBefore - used).toFixed(2)} ${lot.unit || ''}`,
-          proveedor: lot.provider || '-'
-        });
-      });
-    });
-    const buf = await wb.xlsx.writeBuffer();
-    const blob = new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${registro.id}.xlsx`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    URL.revokeObjectURL(url);
-    await markProductionExport(registro.id, 'excel');
-  };
-  const exportProductionPdf = async (registro) => {
-    if (!window.jspdf?.jsPDF) return;
-    const doc = new window.jspdf.jsPDF();
-    doc.setFontSize(12);
-    doc.text(`Producción ${registro.id}`, 10, 12);
-    doc.text(`Producto: ${registro.recipeTitle || '-'}`, 10, 20);
-    doc.text(`Fecha: ${formatDateTime(registro.createdAt)} / Estado: ${registro.status || '-'}`, 10, 28);
-    doc.text(`Cantidad: ${Number(registro.quantityKg || 0).toFixed(2)} kg`, 10, 36);
-    doc.text(`Encargados: ${(registro.managers || []).join(', ') || '-'}`, 10, 44);
-    doc.save(`${registro.id}.pdf`);
-    await markProductionExport(registro.id, 'pdf');
-  };
   const loadExternalScript = (src, id) => new Promise((resolve) => {
     const existing = document.getElementById(id);
     if (existing) {
@@ -7850,10 +7793,25 @@
             return;
           }
           if (ev.target.closest('[data-vehicle-delete]')) {
-            delete state.reparto.vehicles[id];
             // El guardado del Reparto entero no borra los registros que faltan (el vehículo seguía en la base y
             // volvía a aparecer al reconstruir índices): se elimina por su ruta, igual que las salidas.
-            await window.dbLaJamoneraRest.write(`${REPARTO_PATH}/vehicles/${id}`, null);
+            // Primero se borra en la base y recién después de la pantalla: si el servidor lo rechaza (p. ej. sin
+            // permiso para borrar) se avisa y el vehículo sigue en la lista, igual que en la base.
+            try {
+              await window.dbLaJamoneraRest.write(`${REPARTO_PATH}/vehicles/${id}`, null);
+              delete state.reparto.vehicles[id];
+            } catch (error) {
+              console.error('[Producción] No se pudo eliminar el vehículo:', error);
+              const sinPermiso = /sin_permiso/i.test(String(error?.message || error?.code || ''));
+              await openIosSwal({
+                title: 'No se pudo eliminar',
+                html: sinPermiso
+                  ? '<p>Tu usuario no tiene permiso para eliminar vehículos.</p>'
+                  : `<p>No se pudo eliminar el vehículo. Revisá la conexión y probá de nuevo.</p>${error?.message ? `<p class="text-muted" style="font-size:.85rem"><strong>Detalle:</strong> ${escapeHtml(error.message)}</p>` : ''}`,
+                icon: 'error',
+                confirmButtonText: 'Entendido'
+              });
+            }
             refreshVehiclesManagerList();
           }
         });
