@@ -8165,12 +8165,17 @@
   const persistRecipeGroups = async () =>
     window.dbLaJamoneraRest.write(RECIPE_GROUPS_PATH, state.recipeGroups);
 
-  const persistRecetas = async () => {
-    const rows = Object.values(safeObject(state.recetas)).filter((recipe) => recipe?.id);
-    for (const recipe of rows) {
-      const recipeGroupId = normalizeValue(recipe.recipeGroupId);
-      await window.dbLaJamoneraRest.update(`/recetas/${recipe.id}`, { recipeGroupId });
-      await window.dbLaJamoneraRest.update(`/recetas_index/items/${recipe.id}`, { recipeGroupId });
+  // Sólo las recetas cuyo grupo cambió, de a 4 en paralelo: antes se actualizaban TODAS, una por una y dos veces
+  // (receta + índice), cada vez que se tocaba un grupo.
+  const persistRecetas = async (ids = null) => {
+    const wanted = ids ? new Set([...ids].map(normalizeValue)) : null;
+    const rows = Object.values(safeObject(state.recetas)).filter((recipe) => recipe?.id && (!wanted || wanted.has(normalizeValue(recipe.id))));
+    for (let i = 0; i < rows.length; i += 4) {
+      await Promise.all(rows.slice(i, i + 4).map(async (recipe) => {
+        const recipeGroupId = normalizeValue(recipe.recipeGroupId);
+        await window.dbLaJamoneraRest.update(`/recetas/${recipe.id}`, { recipeGroupId });
+        await window.dbLaJamoneraRest.update(`/recetas_index/items/${recipe.id}`, { recipeGroupId });
+      }));
     }
   };
 
@@ -8304,15 +8309,15 @@
     if (!ok.isConfirmed) return;
     delete state.recipeGroups[groupId];
     // Quitar groupId de las recetas asociadas.
-    let recetasChanged = false;
+    const changedRecipeIds = new Set();
     Object.values(state.recetas).forEach((r) => {
       if (r && normalizeValue(r.recipeGroupId) === groupId) {
         r.recipeGroupId = '';
-        recetasChanged = true;
+        changedRecipeIds.add(r.id);
       }
     });
     await persistRecipeGroups();
-    if (recetasChanged) await persistRecetas();
+    if (changedRecipeIds.size) await persistRecetas(changedRecipeIds);
     state.activeRecipeGroupId = 'all';
     renderRecipeGroups();
     renderList();
@@ -8342,7 +8347,7 @@
       </div>`;
     const result = await Swal.fire({
       ljModal: true,
-      title: `Recetas en "${group.name}"`,
+      title: `Recetas en "${escapeHtml(group.name)}"`,
       html,
       width: 640,
       showCancelButton: true,
@@ -8358,14 +8363,17 @@
     });
     if (!result.isConfirmed) return;
     const targetIds = new Set(result.value || []);
+    const changedRecipeIds = new Set();
     Object.values(state.recetas).forEach((r) => {
       if (!r) return;
       const isInTarget = targetIds.has(normalizeValue(r.id));
-      const wasInThisGroup = normalizeValue(r.recipeGroupId) === groupId;
+      const before = normalizeValue(r.recipeGroupId);
+      const wasInThisGroup = before === groupId;
       if (isInTarget) r.recipeGroupId = groupId;
       else if (wasInThisGroup) r.recipeGroupId = '';
+      if (normalizeValue(r.recipeGroupId) !== before) changedRecipeIds.add(r.id);
     });
-    await persistRecetas();
+    await persistRecetas(changedRecipeIds);
     renderRecipeGroups();
     renderList();
   };
