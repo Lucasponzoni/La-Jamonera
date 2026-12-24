@@ -1049,10 +1049,10 @@
   const renderUserAvatar = (user) => {
     const photoUrl = sanitizeImageUrl(user?.photoUrl);
     if (photoUrl) {
-      return `<span class="user-avatar-thumb"><span class="thumb-loading"><sl-spinner class="meta-spinner-login" aria-label="Cargando"></sl-spinner></span><img class="thumb-image js-produccion-user-photo" src="${(window.ljThumb || String)(photoUrl)}" alt="${normalizeValue(user.fullName || user.email || 'Usuario')}"></span>`;
+      return `<span class="user-avatar-thumb"><span class="thumb-loading"><sl-spinner class="meta-spinner-login" aria-label="Cargando"></sl-spinner></span><img class="thumb-image js-produccion-user-photo" src="${escapeHtml((window.ljThumb || String)(photoUrl))}" alt="${escapeHtml(user.fullName || user.email || 'Usuario')}" loading="lazy" decoding="async"></span>`;
     }
     const initials = initialsFromName(user?.fullName || user?.email || '');
-    return `<span class="user-avatar-thumb user-avatar-initials">${initials || '<sl-icon name="person-fill"></sl-icon>'}</span>`;
+    return `<span class="user-avatar-thumb user-avatar-initials">${initials ? escapeHtml(initials) : '<sl-icon name="person-fill"></sl-icon>'}</span>`;
   };
   const prepareThumbLoaders = (selector) => {
     const list = Array.from(document.querySelectorAll(selector));
@@ -5083,7 +5083,7 @@
       : '<tr><td colspan="5" class="text-center">Sin producciones con stock disponible.</td></tr>';
     await openIosSwal({
       ljModal: true,
-      title: `Stock de ${capitalize(recipe.title || 'producto')}`,
+      title: `Stock de ${escapeHtml(capitalize(recipe.title || 'producto'))}`,
       html: `<div class="produccion-stock-alert">
         <div class="produccion-stock-alert-summary">
           <span class="produccion-stock-alert-pill is-produced"><small>Total producido</small><strong>${escapeHtml(formatKgBadgeValue(totalProducedKg))} kg</strong></span>
@@ -8680,7 +8680,7 @@
             const recipe = state.recetas[draft.recipeId] || {};
             return `<article class="produccion-draft-card">
               <div>
-                <strong>${capitalize(recipe.title || 'Receta')}</strong>
+                <strong>${escapeHtml(capitalize(recipe.title || 'Receta'))}</strong>
                 <small>Actualizado: ${formatDateTime(draft.updatedAt)}</small>
                 ${getDraftReservationCountdown(draft) ? `<small class="produccion-reserva-timer" data-draft-reservation-timer="${draft.id}">Reserva activa: ${getDraftReservationCountdown(draft)}</small>` : '<small data-draft-reservation-timer="">Reserva sin bloqueo activo.</small>'}
                 ${getDraftExpirationCountdown(draft) ? `<small class="produccion-reserva-timer" data-draft-expiry-timer="${draft.id}">Borrador vence en: ${getDraftExpirationCountdown(draft)}</small>` : '<small data-draft-expiry-timer="">Borrador vencido.</small>'}
@@ -8909,9 +8909,9 @@
       const fullName = normalizeValue(user.fullName || user.name || user.email || 'Usuario');
       const userId = normalizeValue(user.id) || normalizeValue(user.email) || `user_${normalizeLower(fullName).replace(/[^a-z0-9]+/g, '_')}`;
       const position = normalizeValue(user.position || user.role || 'Sin puesto');
-      return `<sl-checkbox class="produccion-user-check" data-manager-check value="${userId}" ${selected.includes(userId) ? 'checked' : ''} ${disabled ? 'disabled' : ''}><span class="produccion-user-check-body">
+      return `<sl-checkbox class="produccion-user-check" data-manager-check value="${escapeHtml(userId)}" ${selected.includes(userId) ? 'checked' : ''} ${disabled ? 'disabled' : ''}><span class="produccion-user-check-body">
         ${renderUserAvatar(user)}
-        <span class="produccion-user-text"><strong>${fullName}</strong><small>${position}</small></span>
+        <span class="produccion-user-text"><strong>${escapeHtml(fullName)}</strong><small>${escapeHtml(position)}</small></span>
       </span></sl-checkbox>`;
     }).join('');
   };
@@ -9007,14 +9007,14 @@
         <div class="produccion-hero-wrap">
           <img src="${FIAMBRES_IMAGE}" class="produccion-hero-bg" alt="Producción">
           <div class="produccion-hero-avatar">
-            <span class="thumb-loading"><sl-spinner class="meta-spinner-login" aria-label="Cargando"></sl-spinner></span><img id="produccionHeadImage" class="produccion-head-image js-produccion-head-photo" src="${normalizeValue(recipe.imageUrl) || FIAMBRES_IMAGE}" alt="${capitalize(recipe.title || 'Producto')}" loading="lazy">
+            <span class="thumb-loading"><sl-spinner class="meta-spinner-login" aria-label="Cargando"></sl-spinner></span><img id="produccionHeadImage" class="produccion-head-image js-produccion-head-photo" src="${escapeHtml(sanitizeImageUrl(recipe.imageUrl) || FIAMBRES_IMAGE)}" alt="${escapeHtml(capitalize(recipe.title || 'Producto'))}" loading="lazy">
           </div>
         </div>
         <div class="inventario-product-copy">
           <p class="inventario-editor-kicker"><img src="./IMG/Octicons-git-branch.svg" class="produccion-head-icon" alt="Flujo"> Flujo de producción</p>
-          <h3 class="inventario-editor-name">${capitalize(recipe.title || 'Sin título')}</h3>
+          <h3 class="inventario-editor-name">${escapeHtml(capitalize(recipe.title || 'Sin título'))}</h3>
           ${recipe.nombreComercial ? `<p class="produccion-nombre-comercial-editor">${escapeHtml(capitalize(recipe.nombreComercial))}</p>` : ''}
-          <p class="inventario-editor-meta">${capitalize(recipe.description || 'Sin descripción.')}</p>
+          <p class="inventario-editor-meta">${escapeHtml(capitalize(recipe.description || 'Sin descripción.'))}</p>
           <p class="produccion-max-line"${state.loteAntiguo ? ' style="display:none"' : ''}>Máximo para la fecha: <strong id="produccionDateMaxValue">${hasOnlyInfiniteStock ? '&infin;' : `${analysis.maxKg.toFixed(2)} kg`}</strong><span id="produccionDateMaxHelp">${(!hasOnlyInfiniteStock && Number(analysis.maxKgIncludingExpired || 0) > Number(analysis.maxKg || 0)) ? ` <span class="produccion-expired-max-help">(con vencidos: ${Number(analysis.maxKgIncludingExpired || 0).toFixed(2)} kg)</span>` : ''}</span><span id="produccionBatchHint"></span></p>
           <div id="produccionMissingPanel" class="produccion-missing-panel-v2 d-none" aria-live="polite"></div>
           <p id="produccionReservaTimer" class="produccion-reserva-timer"></p>
@@ -10059,7 +10059,7 @@
       if (!revalidated.isValid && !state.sinTrazabilidad && !state.loteAntiguo) {
         await openIosSwal({
           title: 'Stock cambió durante la edición',
-          html: `<p>Recalculamos y encontramos conflictos:</p><ul>${revalidated.conflicts.map((item) => `<li>${item}</li>`).join('')}</ul>`,
+          html: `<p>Recalculamos y encontramos conflictos:</p><ul>${revalidated.conflicts.map((item) => `<li>${escapeHtml(item)}</li>`).join('')}</ul>`,
           icon: 'warning',
           confirmButtonText: 'Revisar'
         });
