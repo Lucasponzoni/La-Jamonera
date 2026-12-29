@@ -123,7 +123,7 @@
     { key: 'turnos', titulo: 'Mañana / tarde', icono: 'fa-clock', color: 0 },
     { key: 'producto', titulo: 'Producto estrella ($)', icono: 'fa-star', color: 2 },
     { key: 'productoCant', titulo: 'Más vendido (cantidad)', icono: 'fa-weight-hanging', color: 6 },
-    { key: 'medios', titulo: 'Medio de cobro principal', icono: 'fa-credit-card', color: 1 },
+    { key: 'medios', titulo: 'Medios de cobro', icono: 'fa-credit-card', color: 1 },
     { key: 'nc', titulo: 'Notas de crédito', icono: 'fa-rotate-left', color: 8 },
     { key: 'cajas', titulo: 'Caja que más vendió', icono: 'fa-cash-register', color: 3 },
     { key: 'hora', titulo: 'Hora pico', icono: 'fa-clock', color: 9 },
@@ -168,6 +168,29 @@
     const horas = [...(r.por_hora || [])].sort((a, b) => a.hora - b.hora);
     return horas.map((x) => (campo === 'ticket' ? Number(x.total) / Math.max(1, Number(x.cant)) : Number(x[campo])));
   }
+  // Medios tildados en la tarjeta «Medio de cobro principal» (se recuerdan en este navegador; null = sólo el principal).
+  const MEDIOS_LS = 'lj.ventas.mediosKpi';
+  function mediosElegidos() { try { const v = JSON.parse(localStorage.getItem(MEDIOS_LS)); return Array.isArray(v) ? v : null; } catch { return null; } }
+  function guardarMedios(v) { try { if (v) localStorage.setItem(MEDIOS_LS, JSON.stringify(v)); else localStorage.removeItem(MEDIOS_LS); } catch { /* sin storage */ } }
+  // Al tildar en el menú se actualizan valor, nota, barra y botón de la tarjeta sin reemplazarla
+  // (reemplazarla cerraría el menú y no se podría tildar varios seguidos).
+  function tocarMedio(ev) {
+    const menu = ev.target.closest?.('.vl-med-menu'); if (!menu || !st.resumen) return;
+    const items = [...menu.querySelectorAll('sl-menu-item[type="checkbox"]')];
+    const v = ev.detail?.item?.value;
+    if (v === '__todos' || v === '__ninguno') items.forEach((it, k) => { it.checked = v === '__todos' || k === 0; });
+    else if (!items.some((it) => it.checked)) ev.detail.item.checked = true; // siempre queda al menos uno
+    guardarMedios(items.filter((it) => it.checked).map((it) => it.value));
+    const card = menu.closest('.vl-kpi'); const cont = $('vlKpis');
+    const i = kpisActivos().indexOf('medios');
+    const h = kpiHtml('medios', st.resumen, st.comparar ? st.resumenComp : null);
+    const t = document.createElement('template'); t.innerHTML = h; const nuevo = t.content.firstElementChild;
+    for (const sel of ['.vl-kpi-valor', '.vl-kpi-sub', '.vl-kpi-extra', '.vl-med-btn']) {
+      const a = card.querySelector(sel); const b = nuevo.querySelector(sel);
+      if (a && b) { a.className = b.className; a.innerHTML = b.innerHTML; }
+    }
+    if (cont._htmls && i >= 0) cont._htmls[i] = h;
+  }
   function kpiHtml(key, r, c) {
     const def = KPI_POR_KEY[key];
     if (!def) return '';
@@ -179,7 +202,7 @@
         <sl-skeleton effect="sheen" class="vl-sk-extra"></sl-skeleton></article>`;
     }
     const P = NEUTROS(); const color = P[0];
-    let valor = '—'; let sub = ''; let chico = false; let extra = ''; let foto = '';
+    let valor = '—'; let sub = ''; let chico = false; let extra = ''; let foto = ''; let accion = '';
     if (r) {
       if (key === 'total') { valor = pesos(r.neto); sub = `${delta(r.neto, c?.neto)}${c ? `<span>antes ${pesos(c.neto)}</span>` : ''}`; extra = sparkline(serie(r, 'total'), color); }
       if (key === 'comprobantes') { valor = fmtNum.format(r.comprobantes); sub = `${delta(r.comprobantes, c?.comprobantes)}${c ? `<span>antes ${fmtNum.format(c.comprobantes)}</span>` : ''}`; extra = sparkline(serie(r, 'cant'), color); }
@@ -193,10 +216,23 @@
         // Sin badge del producto vinculado (pedido de Lucas 29/12): la foto ya lo identifica.
       }
       if (key === 'medios') {
+        // Medios tildables (pedido de Lucas 29/12): se suman los tildados; sin elección guardada, sólo el principal.
         const ms = (r.por_medio || []).filter((x) => Number(x.total) > 0); const m = ms[0]; const tot = ms.reduce((s, x) => s + Number(x.total || 0), 0);
-        chico = true; valor = m ? esc(m.medio) : 'Sin datos';
-        sub = m && tot ? `${fmtNum.format(Math.round((Number(m.total) / tot) * 1000) / 10)}% · ${pesos(m.total)}` : '';
-        extra = barraParte(ms.map((x, i) => ({ nombre: x.medio, valor: Number(x.total), color: P[[1, 0, 2, 4, 5][i % 5]] })));
+        const guard = mediosElegidos(); let sel = new Set(ms.filter((x) => guard ? guard.includes(x.medio) : x === m).map((x) => x.medio));
+        if (!sel.size && m) sel = new Set([m.medio]); // nada tildado (o medios que no están en el período): el principal
+        const elegidos = ms.filter((x) => sel.has(x.medio)); const suma = elegidos.reduce((s, x) => s + Number(x.total || 0), 0);
+        const pct = (v) => `${fmtNum.format(Math.round((Number(v) / tot) * 1000) / 10)}%`;
+        if (!m) { chico = true; valor = 'Sin datos'; }
+        else if (elegidos.length === 1) { chico = true; valor = esc(elegidos[0].medio); sub = `${pct(suma)} · ${pesos(suma)}`; }
+        else { valor = pesos(suma); sub = `<span>${elegidos.length} medios · ${pct(suma)} del total</span>`; }
+        extra = barraParte(ms.map((x) => ({ nombre: x.medio, valor: Number(x.total), color: sel.has(x.medio) ? P[0] : 'var(--lj-border-strong)' })));
+        // Menú desplegable (no agranda la tarjeta): un ítem tildable por medio + Todos / Ninguno.
+        if (ms.length > 1) {
+          accion = `<sl-dropdown class="vl-med-dd" hoist stay-open-on-select placement="bottom-end" distance="4">
+            <button type="button" slot="trigger" class="vl-med-btn" title="Elegir medios a sumar" aria-label="Elegir medios a sumar"><i class="fa-solid fa-sliders"></i>${sel.size > 1 ? `<b>${sel.size}</b>` : ''}</button>
+            <sl-menu class="vl-med-menu">${ms.map((x) => `<sl-menu-item type="checkbox" value="${esc(x.medio)}" ${sel.has(x.medio) ? 'checked' : ''}><span class="vl-med-n">${esc(x.medio)}</span><span slot="suffix" class="vl-med-v">${pesos(x.total)} · ${pct(x.total)}</span></sl-menu-item>`).join('')}
+            <sl-divider></sl-divider><sl-menu-item value="__todos">Tildar todos</sl-menu-item><sl-menu-item value="__ninguno">Sólo el principal</sl-menu-item></sl-menu></sl-dropdown>`;
+        }
       }
       if (key === 'nc') {
         valor = pesos(r.nc_total); sub = `<span>${r.nc_cant} nota${r.nc_cant === 1 ? '' : 's'}</span>${delta(r.nc_total, c?.nc_total, { invertir: true })}`;
@@ -236,7 +272,7 @@
       }
     }
     return `<article class="vl-kpi ${r ? '' : 'is-cargando'} ${foto ? 'con-foto' : ''}" style="--k:${color}">
-      <div class="vl-kpi-tit"><span class="vl-kpi-ico"><i class="fa-solid ${def.icono}"></i></span><span>${esc(def.titulo)}</span></div>
+      <div class="vl-kpi-tit"><span class="vl-kpi-ico"><i class="fa-solid ${def.icono}"></i></span><span>${esc(def.titulo)}</span>${accion}</div>
       ${foto}<div class="vl-kpi-valor ${chico ? 'is-chico' : ''}">${valor}</div><div class="vl-kpi-sub">${sub}</div>${extra ? `<div class="vl-kpi-extra">${extra}</div>` : ''}</article>`;
   }
   const kpisActivos = () => (Array.isArray(st.cfg.kpis) && st.cfg.kpis.length ? st.cfg.kpis : KPIS.map((k) => k.key)).filter((k) => KPI_POR_KEY[k]);
@@ -2382,6 +2418,7 @@
     });
     $('vlTopModo').addEventListener('sl-change', (e) => { st.topModo = String(e.target.value); pintarGraficos(); });
     $('vlGExcel').addEventListener('click', excelGraficos);
+    $('vlKpis').addEventListener('sl-select', tocarMedio);
     $('vlPBuscar').addEventListener('sl-input', () => pintarTablaProductos());
     let tBuscar = 0;
     const onBuscar = (e) => { clearTimeout(tBuscar); tBuscar = setTimeout(() => { st.buscar = String(e.target.value ?? ''); st.pagina = 0; cargarTabla(); }, 350); };

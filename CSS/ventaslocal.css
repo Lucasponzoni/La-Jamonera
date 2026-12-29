@@ -125,6 +125,19 @@
 .vl-kpi-spark { display: block; width: 100%; height: 34px; }
 .vl-kpi-barra { display: flex; height: 7px; border-radius: 999px; overflow: hidden; background: var(--lj-surface-2); gap: 2px; }
 .vl-kpi-barra i { display: block; height: 100%; min-width: 3px; }
+/* Medios tildables de la tarjeta «Medio de cobro principal»: botón chico en el título + menú */
+.vl-kpi-tit > span:nth-child(2) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.vl-med-dd { margin-left: auto; flex: none; }
+.vl-med-btn { display: inline-flex; align-items: center; gap: 4px; height: 24px; min-width: 24px; padding: 0 6px; border: 1px solid var(--lj-border); border-radius: 6px; background: var(--lj-surface); color: var(--lj-muted); font: inherit; font-size: 11px; cursor: pointer; transition: border-color .15s, color .15s; }
+.vl-med-btn:hover, .vl-med-dd[open] .vl-med-btn { border-color: var(--lj-border-strong); color: var(--lj-text); }
+.vl-med-btn:focus-visible { outline: 2px solid var(--k); outline-offset: 1px; }
+.vl-med-btn b { font-weight: 600; color: var(--lj-text); font-variant-numeric: tabular-nums; }
+.vl-med-menu { min-width: 250px; font-size: 13px; }
+.vl-med-menu sl-menu-item::part(base) { padding-top: 4px; padding-bottom: 4px; font-size: 13px; }
+.vl-med-menu .vl-med-v { font-size: 12px; color: var(--lj-muted); font-variant-numeric: tabular-nums; margin-left: 12px; }
+/* La animación de entrada no debe quedar «pegada» (fill both deja un transform activo que atrapa y recorta
+   los menús flotantes de adentro, como el de medios). */
+.vl-kpi { animation-fill-mode: backwards; }
 .vl-kpi-medidor { height: 7px; border-radius: 999px; background: var(--lj-surface-2); overflow: hidden; }
 .vl-kpi-medidor i { display: block; height: 100%; border-radius: 999px; }
 .vl-kpi-mini { display: block; margin-top: 4px; font-size: 11px; color: var(--lj-muted); }
