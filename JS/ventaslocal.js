@@ -10,6 +10,8 @@
   const notify = (type, title, message) => window.laJamoneraNotify?.show({ type, title, message });
   const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
+  // «JAMON CRUDO EXPORTACION» → «Jamon crudo exportacion»: los nombres de IM5 vienen en mayúsculas y cuestan leer en las tarjetas.
+  const oracion = (v) => { const s = String(v || '').trim().toLowerCase(); return s ? s[0].toUpperCase() + s.slice(1) : ''; };
   const fmtPesos = new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', maximumFractionDigits: 0 });
   const fmtPesos2 = new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const fmtNum = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 2 });
@@ -107,6 +109,7 @@
   const st = {
     sb: null, me: null, cfg: {}, estado: {},
     clave: 'hoy', rango: rangoDe('hoy'), empresa: null, comparar: true,
+    turno: null, cajeras: [], // filtro por turno ('manana' hasta 16:29 · 'tarde' desde 16:30) y por cajera (usuario IM5 en mayúsculas)
     pagina: 0, total: 0, buscar: '', topModo: 'importe',
     resumen: null, resumenComp: null, charts: {}, corriendo: false
   };
@@ -117,6 +120,7 @@
     { key: 'total', titulo: 'Total vendido', icono: 'fa-sack-dollar', color: 0 },
     { key: 'comprobantes', titulo: 'Comprobantes', icono: 'fa-receipt', color: 5 },
     { key: 'ticket', titulo: 'Ticket promedio', icono: 'fa-basket-shopping', color: 4 },
+    { key: 'turnos', titulo: 'Mañana / tarde', icono: 'fa-clock', color: 0 },
     { key: 'producto', titulo: 'Producto estrella ($)', icono: 'fa-star', color: 2 },
     { key: 'productoCant', titulo: 'Más vendido (cantidad)', icono: 'fa-weight-hanging', color: 6 },
     { key: 'medios', titulo: 'Medio de cobro principal', icono: 'fa-credit-card', color: 1 },
@@ -145,10 +149,8 @@
     const W = 120; const H = 34; const max = Math.max(...v); const min = Math.min(...v, 0);
     const pts = v.map((y, i) => [(i / (v.length - 1)) * W, H - 3 - ((y - min) / (max - min || 1)) * (H - 6)]);
     const linea = pts.map(([x, y], i) => `${i ? 'L' : 'M'}${x.toFixed(1)},${y.toFixed(1)}`).join('');
-    const id = `vlsg${String(color).replace(/\W/g, '')}`; // fijo por color: repintar igual no cambia el HTML
     return `<svg class="vl-kpi-spark" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">
-      <defs><linearGradient id="${id}" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="${color}" stop-opacity=".28"/><stop offset="1" stop-color="${color}" stop-opacity="0"/></linearGradient></defs>
-      <path d="${linea}L${W},${H}L0,${H}Z" fill="url(#${id})"/><path d="${linea}" fill="none" stroke="${color}" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/></svg>`;
+      <path d="${linea}" fill="none" stroke="${color}" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/></svg>`;
   }
   // Barra de proporciones (medios, A/B, cajas) con leyenda corta.
   function barraParte(partes) {
@@ -176,7 +178,7 @@
         <sl-skeleton effect="sheen" class="vl-sk-valor"></sl-skeleton><sl-skeleton effect="sheen" class="vl-sk-txt vl-sk-chico" style="width:${w + 14}%"></sl-skeleton>
         <sl-skeleton effect="sheen" class="vl-sk-extra"></sl-skeleton></article>`;
     }
-    const P = PALETA(); const color = P[def.color];
+    const P = NEUTROS(); const color = P[0];
     let valor = '—'; let sub = ''; let chico = false; let extra = ''; let foto = '';
     if (r) {
       if (key === 'total') { valor = pesos(r.neto); sub = `${delta(r.neto, c?.neto)}${c ? `<span>antes ${pesos(c.neto)}</span>` : ''}`; extra = sparkline(serie(r, 'total'), color); }
@@ -184,11 +186,11 @@
       if (key === 'ticket') { valor = pesos2(r.ticket); sub = `${delta(r.ticket, c?.ticket)}${c ? `<span>antes ${pesos(c.ticket)}</span>` : ''}`; extra = sparkline(serie(r, 'ticket'), color); }
       if (key === 'producto' || key === 'productoCant') {
         const p = (key === 'producto' ? r.top_importe : r.top_cantidad)?.[0];
-        chico = true; valor = p ? esc(p.desc || p.cod) : 'Sin datos';
+        chico = true; valor = p ? esc(oracion(p.desc || p.cod)) : 'Sin datos';
         sub = p ? (key === 'producto' ? `${pesos(p.importe)} · ${fmtNum.format(p.cantidad)} ${esc(p.unidad || '')}` : `${fmtNum.format(p.cantidad)} ${esc(p.unidad || '')} · ${pesos(p.importe)}`) : (r.sin_items ? 'Faltan bajar productos' : '');
         const vk = p && st.catalogoListo ? vinculoDe(p.cod, st.catalogoListo) : null;
-        if (vk?.item?.img) foto = `<img class="vl-kpi-foto" src="${esc((window.ljThumb || String)(vk.item.img, 160))}" alt="" loading="lazy">`;
-        if (vk?.item) sub += `<span class="vl-kpi-tag"><i class="fa-solid ${vk.item.tipo === 'receta' ? 'fa-industry' : 'fa-boxes-stacked'}"></i>${esc(vk.item.nombre)}</span>`;
+        if (vk?.item?.img) foto = `<img class="vl-kpi-foto" src="${esc((window.ljThumb || String)(vk.item.img, 360))}" alt="" loading="lazy">`;
+        // Sin badge del producto vinculado (pedido de Lucas 29/12): la foto ya lo identifica.
       }
       if (key === 'medios') {
         const ms = (r.por_medio || []).filter((x) => Number(x.total) > 0); const m = ms[0]; const tot = ms.reduce((s, x) => s + Number(x.total || 0), 0);
@@ -203,7 +205,7 @@
       }
       if (key === 'cajas') {
         const us = (r.por_usuario || []).filter((x) => Number(x.total) > 0); const u = us[0];
-        chico = true; valor = u ? `${avatar(u.usuario)}${esc(u.usuario)}` : 'Sin datos';
+        chico = true; valor = u ? esc(nombreCajera(u.usuario)) : 'Sin datos';
         sub = u ? `${pesos(u.total)} · ${fmtNum.format(u.cant)} comp.` : '';
         extra = barraParte(us.slice(0, 6).map((x, i) => ({ nombre: x.usuario, valor: Number(x.total), color: P[(i + 3) % 10] })));
       }
@@ -214,6 +216,16 @@
         sub = h ? `${pesos(h.total)} · ${h.cant} comp.` : '';
         const max = Math.max(1, ...hs.map((x) => Number(x.total)));
         extra = hs.length ? `<div class="vl-kpi-horas">${hs.map((x) => `<i style="height:${Math.max(8, (Number(x.total) / max) * 100).toFixed(0)}%;background:${x === h ? color : 'var(--lj-border-strong)'}" title="${x.hora} h · ${pesos(x.total)}"></i>`).join('')}</div>` : '';
+      }
+      if (key === 'turnos') {
+        // Totales de cada turno con el filtro de cajera pero sin el de turno: así se comparan aunque haya un turno elegido.
+        const t = (k) => (r.por_turno || []).find((x) => x.turno === k) || { total: 0, cant: 0 };
+        const m = t('manana'); const ta = t('tarde'); const tot = Number(m.total) + Number(ta.total);
+        const cm = P[0]; const ct = P[1];
+        chico = true;
+        valor = `<span class="vl-ab ${st.turno === 'tarde' ? 'is-apagado' : ''}"><b class="vl-turno-tag">Mañana</b> ${pesos(m.total)}</span><span class="vl-ab ${st.turno === 'manana' ? 'is-apagado' : ''}"><b class="vl-turno-tag">Tarde</b> ${pesos(ta.total)}</span>`;
+        sub = tot ? `${fmtNum.format(Math.round((Number(m.total) / tot) * 1000) / 10)}% a la mañana · ${fmtNum.format(m.cant)} y ${fmtNum.format(ta.cant)} comp.` : '';
+        extra = barraParte([{ nombre: 'Mañana (hasta 16:29)', valor: Number(m.total), color: cm }, { nombre: 'Tarde (desde 16:30)', valor: Number(ta.total), color: ct }]);
       }
       if (key === 'letras') {
         const a = (r.por_letra || []).find((x) => x.letra === 'A'); const b = (r.por_letra || []).find((x) => x.letra === 'B');
@@ -252,14 +264,17 @@
   // queda aplastado. Al mostrar la pestaña se dibuja (o se ajusta el tamaño).
   const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim() || undefined;
   const oscuro = () => document.documentElement.classList.contains('sl-theme-dark');
+  // Tarjetas de KPIs con un solo tono (azul, celeste y gris): pedido de Lucas 29/12, sin multicolor, degradados ni fondos detrás de los íconos, y tampoco todo oscuro.
+  const NEUTROS = () => { const n = oscuro() ? ['#60a5fa', '#bfdbfe', '#64748b'] : ['#2563eb', '#93c5fd', '#cbd5e1']; return Array.from({ length: 10 }, (_, i) => n[i % 3]); };
   const PALETA = () => (oscuro()
-    ? ['#60a5fa', '#4ade80', '#fbbf24', '#f472b6', '#a78bfa', '#22d3ee', '#fb923c', '#a3e635', '#fb7185', '#2dd4bf']
-    : ['#2563eb', '#16a34a', '#f59e0b', '#db2777', '#7c3aed', '#0891b2', '#ea580c', '#65a30d', '#e11d48', '#0d9488']);
+    ? ['#60a5fa', '#94a3b8', '#bfdbfe', '#3b82f6', '#64748b', '#93c5fd', '#cbd5e1', '#1d4ed8', '#475569', '#dbeafe']
+    : ['#2563eb', '#94a3b8', '#93c5fd', '#1e3a8a', '#64748b', '#60a5fa', '#cbd5e1', '#1d4ed8', '#334155', '#bfdbfe']);
   const DIAS_SEM = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
   const esMovil = () => window.matchMedia('(max-width: 767.98px)').matches;
   const graficosVisibles = () => $('vlTabs')?.querySelector('sl-tab[panel="graficos"]')?.active;
   const corto = (v) => (Math.abs(v) >= 1e6 ? `${fmtNum.format(Math.round(v / 1e5) / 10)} M` : Math.abs(v) >= 1e3 ? `${fmtNum.format(Math.round(v / 1e3))} k` : fmtNum.format(v));
-  const degrade = (c1, c2, horizontal = false) => new window.echarts.graphic.LinearGradient(0, 0, horizontal ? 1 : 0, horizontal ? 0 : 1, [{ offset: 0, color: c1 }, { offset: 1, color: c2 }]);
+  // Colores lisos, sin degradado (pedido de Lucas 29/12). Horizontal: el color fuerte es el segundo; vertical y áreas: el primero.
+  const degrade = (c1, c2, horizontal = false) => (horizontal ? c2 : c1);
   const aclarar = (hex, a) => `${hex}${Math.round(a * 255).toString(16).padStart(2, '0')}`;
 
   function chart(id) {
@@ -270,14 +285,16 @@
     return st.charts[id];
   }
   function baseOpts() {
-    const texto = css('--lj-muted'); const borde = css('--lj-border');
+    const texto = css('--lj-muted'); const borde = css('--lj-border'); const fuerte = css('--lj-text');
+    const fuente = css('--sl-font-sans') || 'Inter, system-ui, sans-serif';
     return {
       color: PALETA(),
-      textStyle: { fontFamily: 'Inter, sans-serif', color: texto },
+      textStyle: { fontFamily: fuente, color: texto, fontSize: 12.5 },
+      legend: { textStyle: { color: fuerte, fontSize: 12.5, fontWeight: 500 }, itemWidth: 12, itemHeight: 8, icon: 'roundRect' },
       grid: { left: 8, right: 14, top: 28, bottom: 6, containLabel: true },
-      tooltip: { trigger: 'axis', backgroundColor: css('--lj-surface'), borderColor: borde, borderWidth: 1, padding: [8, 12], textStyle: { color: css('--lj-text'), fontSize: 12 }, extraCssText: 'border-radius:0;box-shadow:0 6px 18px rgba(0,0,0,.12)' },
-      xAxis: { axisLine: { lineStyle: { color: borde } }, axisTick: { show: false }, axisLabel: { color: texto }, splitLine: { show: false } },
-      yAxis: { axisLabel: { color: texto, formatter: corto }, splitLine: { lineStyle: { color: borde, type: 'dashed' } } }
+      tooltip: { trigger: 'axis', backgroundColor: css('--lj-surface'), borderColor: borde, borderWidth: 1, padding: [10, 14], textStyle: { color: fuerte, fontSize: 13, fontFamily: fuente }, extraCssText: 'border-radius:8px;box-shadow:0 8px 24px rgba(15,23,42,.14)' },
+      xAxis: { axisLine: { lineStyle: { color: borde } }, axisTick: { show: false }, axisLabel: { color: texto, fontSize: 12, fontWeight: 500, margin: 10 }, splitLine: { show: false } },
+      yAxis: { axisLabel: { color: texto, fontSize: 12, fontWeight: 500, formatter: corto }, splitLine: { lineStyle: { color: borde, type: 'dashed' } } }
     };
   }
   function vacio(id, texto = 'Sin ventas en este período') {
@@ -312,7 +329,7 @@
       $('vlNotaDia').textContent = conVenta.length > 1 ? `Promedio por día con ventas: ${pesos(promedio)}` : '';
       const series = [{
         name: 'Período', type: 'bar', barMaxWidth: 38,
-        data: dias.map((d) => { const col = P[(diaSemana(d) + 6) % 7]; return { value: porDia[d] || 0, itemStyle: { color: degrade(col, aclarar(col, 0.55)), borderRadius: [4, 4, 0, 0] } }; }),
+        data: dias.map((d) => { const col = P[0]; return { value: porDia[d] || 0, itemStyle: { color: degrade(col, aclarar(col, 0.55)), borderRadius: [4, 4, 0, 0] } }; }),
         markLine: conVenta.length > 1 ? { symbol: 'none', silent: true, data: [{ yAxis: promedio }], lineStyle: { color: muted, type: 'dotted', width: 1.5 }, label: { formatter: () => 'promedio', color: muted, fontSize: 11, position: 'insideEndTop' } } : undefined
       }];
       if (c && (c.por_dia || []).length) {
@@ -325,7 +342,7 @@
       }
       const o = baseOpts();
       chart('vlGDia')?.setOption({ ...o,
-        legend: series.length > 1 ? { top: 0, right: 0, textStyle: { color: muted }, itemWidth: 14, itemHeight: 8, data: [{ name: 'Período', itemStyle: { color: P[0] } }, 'Comparación'] } : undefined,
+        legend: series.length > 1 ? { top: 0, right: 0, textStyle: { color: muted, fontSize: 12.5 }, itemWidth: 14, itemHeight: 8, data: [{ name: 'Período', itemStyle: { color: P[0] } }, 'Comparación'] } : undefined,
         tooltip: { ...o.tooltip, valueFormatter: pesos, formatter: undefined, axisPointer: { type: 'shadow' } },
         xAxis: { ...o.xAxis, type: 'category', data: dias.map((d) => `${DIAS_SEM[diaSemana(d)]} ${fechaCorta(d)}`), axisLabel: { color: muted, hideOverlap: true } },
         yAxis: { ...o.yAxis, type: 'value' }, series }, true);
@@ -341,7 +358,7 @@
       const o = baseOpts();
       chart('vlGHora')?.setOption({ ...o,
         tooltip: { ...o.tooltip, valueFormatter: pesos, axisPointer: { type: 'shadow' } },
-        visualMap: { show: false, min: 0, max: tope || 1, dimension: 1, inRange: { color: oscuro() ? ['#22d3ee', '#60a5fa', '#a78bfa', '#f472b6', '#fbbf24'] : ['#67e8f9', '#2563eb', '#7c3aed', '#db2777', '#f59e0b'] } },
+        visualMap: { show: false, min: 0, max: tope || 1, dimension: 1, inRange: { color: oscuro() ? ['#1e3a8a', '#60a5fa'] : ['#bfdbfe', '#1d4ed8'] } },
         xAxis: { ...o.xAxis, type: 'category', data: lista.map((h) => `${String(h).padStart(2, '0')} h`) }, yAxis: { ...o.yAxis, type: 'value' },
         series: [{ type: 'bar', data: lista.map((h) => por[h] || 0), barMaxWidth: 28, itemStyle: { borderRadius: [4, 4, 0, 0] } }] }, true);
     }
@@ -354,7 +371,7 @@
       chart('vlGMedios')?.setOption({
         color: P, textStyle: { fontFamily: 'Inter, sans-serif', color: muted },
         tooltip: { ...baseOpts().tooltip, trigger: 'item', formatter: (p) => `<b>${esc(p.name)}</b><br>${pesos(p.value)} · ${fmtNum.format(p.percent)}%` },
-        legend: { bottom: 0, type: 'plain', textStyle: { color: muted }, itemWidth: 12, itemHeight: 12, icon: 'rect' },
+        legend: { bottom: 0, type: 'plain', textStyle: { color: muted, fontSize: 12.5 }, itemWidth: 12, itemHeight: 12, icon: 'rect' },
         title: { text: corto(tot), subtext: 'cobrado', left: 'center', top: '35%', textStyle: { color: texto, fontSize: 18, fontWeight: 800 }, subtextStyle: { color: muted, fontSize: 11 } },
         series: [{ type: 'pie', radius: ['50%', '74%'], center: ['50%', '44%'], padAngle: 2, itemStyle: { borderRadius: 0, borderColor: superficie, borderWidth: 2 },
           label: { show: true, formatter: (p) => `${fmtNum.format(Math.round(p.percent))}%`, color: texto, fontWeight: 700, fontSize: 11 },
@@ -374,10 +391,10 @@
         tooltip: { ...o.tooltip, axisPointer: { type: 'shadow' }, formatter: (ps) => { const p = filas[ps[0].dataIndex]; return `<b>${esc(p.desc || p.cod)}</b><br>${pesos(p.importe)} · ${fmtNum.format(p.cantidad)} ${esc(p.unidad || '')}`; } },
         grid: { ...o.grid, right: 70 },
         xAxis: { ...o.yAxis, type: 'value', axisLabel: { ...o.yAxis.axisLabel, show: !esMovil() } },
-        yAxis: { type: 'category', data: filas.map((p) => { const t = String(p.desc || p.cod || ''); return t.length > 26 ? `${t.slice(0, 25)}…` : t; }), axisLabel: { color: texto, fontSize: 11 }, axisLine: { lineStyle: { color: css('--lj-border') } }, axisTick: { show: false } },
+        yAxis: { type: 'category', data: filas.map((p) => { const t = oracion(p.desc || p.cod || ''); return t.length > 25 ? `${t.slice(0, 24)}…` : t; }), axisLabel: { color: css('--lj-text'), fontSize: 12.5, fontWeight: 500 }, axisLine: { lineStyle: { color: css('--lj-border') } }, axisTick: { show: false } },
         series: [{ type: 'bar', barMaxWidth: 20,
-          data: filas.map((p, i) => { const col = P[(filas.length - 1 - i) % P.length]; return { value: Number(p[campo]), itemStyle: { color: degrade(aclarar(col, 0.55), col, true), borderRadius: [0, 4, 4, 0] } }; }),
-          label: { show: true, position: 'right', color: muted, fontSize: 11, formatter: (x) => (campo === 'importe' ? corto(x.value) : fmtNum.format(x.value)) } }]
+          data: filas.map((p, i) => { const col = P[0]; return { value: Number(p[campo]), itemStyle: { color: degrade(aclarar(col, 0.55), col, true), borderRadius: [0, 4, 4, 0] } }; }),
+          label: { show: true, position: 'right', color: css('--lj-text'), fontSize: 12, fontWeight: 600, formatter: (x) => (campo === 'importe' ? corto(x.value) : fmtNum.format(x.value)) } }]
       }, true);
     }
 
@@ -393,8 +410,8 @@
         xAxis: { ...o.yAxis, type: 'value', axisLabel: { ...o.yAxis.axisLabel, show: !esMovil() } },
         yAxis: { type: 'category', data: filas.map((u) => u.usuario), axisLabel: { color: texto, fontSize: 11 }, axisLine: { lineStyle: { color: css('--lj-border') } }, axisTick: { show: false } },
         series: [{ type: 'bar', barMaxWidth: 22,
-          data: filas.map((u, i) => { const col = P[(filas.length - 1 - i + 3) % P.length]; return { value: Number(u.total), itemStyle: { color: degrade(aclarar(col, 0.55), col, true), borderRadius: [0, 4, 4, 0] } }; }),
-          label: { show: true, position: 'right', color: muted, fontSize: 11, formatter: (x) => corto(x.value) } }]
+          data: filas.map((u, i) => { const col = P[0]; return { value: Number(u.total), itemStyle: { color: degrade(aclarar(col, 0.55), col, true), borderRadius: [0, 4, 4, 0] } }; }),
+          label: { show: true, position: 'right', color: css('--lj-text'), fontSize: 12, fontWeight: 600, formatter: (x) => corto(x.value) } }]
       }, true);
     }
 
@@ -407,7 +424,7 @@
       chart('vlGEmpresa')?.setOption({
         textStyle: { fontFamily: 'Inter, sans-serif', color: muted },
         tooltip: { ...baseOpts().tooltip, trigger: 'item', formatter: (p) => `<b>${esc(p.name)}</b><br>${pesos(p.value)} · ${fmtNum.format(p.percent)}%` },
-        legend: { bottom: 0, type: 'plain', textStyle: { color: muted }, itemWidth: 12, itemHeight: 12, icon: 'rect' },
+        legend: { bottom: 0, type: 'plain', textStyle: { color: muted, fontSize: 12.5 }, itemWidth: 12, itemHeight: 12, icon: 'rect' },
         series: [
           { name: 'Empresa', type: 'pie', radius: ['0%', '38%'], center: ['50%', '45%'], itemStyle: { borderColor: superficie, borderWidth: 2 },
             label: { position: 'inner', color: '#fff', fontWeight: 700, fontSize: 11, formatter: (p) => `${fmtNum.format(Math.round(p.percent))}%` },
@@ -419,8 +436,292 @@
         ]
       }, true);
     }
+    pintarGraficosExtra();
     pintarGraficosConc();
     requestAnimationFrame(ajustarGraficos);
+  }
+
+  // ---- Gráficos extra (función ventas_graficos): mañana/tarde por día, ticket por día, mapa de calor, día de la semana,
+  // tamaño de tickets, medios por día, ranking completo de productos y cajeras por turno. Mismos filtros que arriba.
+  const GX_IDS = ['vlGTicketDia', 'vlGCalor', 'vlGSemana', 'vlGTickets', 'vlGMedioDia'];
+  const claveGx = () => `${st.rango.desde}|${st.rango.hasta}|${st.empresa || ''}|${st.turno || ''}|${st.cajeras.join(',')}`;
+  function datosGx() {
+    const clave = claveGx();
+    if (st.gx?.clave === clave) return st.gx.promesa;
+    const promesa = st.sb.rpc('ventas_graficos', { p_desde: st.rango.desde, p_hasta: st.rango.hasta, p_empresa: st.empresa || null,
+      p_turno: st.turno, p_usuarios: st.cajeras.length ? st.cajeras : null }).then(({ data, error }) => { if (error) throw error; return data; });
+    st.gx = { clave, promesa };
+    promesa.catch(() => { if (st.gx?.clave === clave) st.gx = null; });
+    return promesa;
+  }
+  const etiquetaTramo = (t) => (t.hasta == null ? `más de ${corto(t.desde)}` : Number(t.desde) === 0 ? `hasta ${corto(t.hasta)}` : `${corto(t.desde)} a ${corto(t.hasta)}`);
+  async function pintarGraficosExtra() {
+    const clave = claveGx();
+    let g;
+    try { g = await datosGx(); } catch (e) { GX_IDS.forEach((id) => vacio(id, textoError(e))); return; }
+    if (claveGx() !== clave || !graficosVisibles() || !window.echarts || !g) return;
+    const r = st.resumen || {};
+    const P = PALETA(); const texto = css('--lj-text'); const muted = css('--lj-muted'); const borde = css('--lj-border');
+    const unDia = st.rango.desde === st.rango.hasta;
+    const dias = []; for (let d = st.rango.desde; d <= st.rango.hasta; d = sumarDias(d, 1)) dias.push(d);
+    const etq = (d) => `${DIAS_SEM[diaSemana(d)]} ${fechaCorta(d)}`;
+
+    // Datos clave arriba de los gráficos.
+    const conVenta = (r.por_dia || []).filter((x) => Number(x.total) > 0);
+    const hp = [...(r.por_hora || [])].sort((a, b) => Number(b.total) - Number(a.total))[0];
+    const hechos = [
+      ['Vendido', pesos(r.neto || 0)],
+      !unDia && conVenta.length ? ['Promedio por día', pesos(conVenta.reduce((s, x) => s + Number(x.total), 0) / conVenta.length)] : null,
+      !unDia && g.mejor_dia ? ['Mejor día', `${etq(g.mejor_dia.fecha)} · ${corto(g.mejor_dia.total)}`] : null,
+      !unDia && g.peor_dia && conVenta.length > 1 ? ['Día más flojo', `${etq(g.peor_dia.fecha)} · ${corto(g.peor_dia.total)}`] : null,
+      hp ? ['Hora pico', `${String(hp.hora).padStart(2, '0')} h · ${corto(hp.total)}`] : null,
+      ['Ticket promedio', pesos(r.ticket || 0)],
+      ['Productos distintos', fmtNum.format((g.productos || []).length)]
+    ].filter(Boolean);
+    $('vlGHechos').innerHTML = hechos.map(([k, v]) => `<div><small>${esc(k)}</small><b>${esc(v)}</b></div>`).join('');
+
+    // Ventas por día apiladas mañana / tarde (+ comparación como línea).
+    if (!unDia && (g.dia_turno || []).length) {
+      const val = (d, t) => Number((g.dia_turno.find((x) => x.fecha === d && x.turno === t) || {}).total || 0);
+      const series = [
+        { name: 'Mañana', type: 'bar', stack: 't', barMaxWidth: 38, itemStyle: { color: P[0] }, data: dias.map((d) => val(d, 'manana')) },
+        { name: 'Tarde', type: 'bar', stack: 't', barMaxWidth: 38, itemStyle: { color: P[2], borderRadius: [4, 4, 0, 0] }, data: dias.map((d) => val(d, 'tarde')) }
+      ];
+      const c = st.comparar ? st.resumenComp : null;
+      if (c && (c.por_dia || []).length) {
+        const cr = rangoComparar(st.rango, st.clave);
+        const cd = Object.fromEntries((c.por_dia || []).map((x) => [x.fecha, Number(x.total)]));
+        series.push({ name: 'Comparación (total)', type: 'line', smooth: true, symbol: 'circle', symbolSize: 6, z: 3, data: dias.map((_, i) => cd[sumarDias(cr.desde, i)] || 0), lineStyle: { color: P[4], width: 2, type: 'dashed' }, itemStyle: { color: P[4] } });
+      }
+      const o = baseOpts();
+      chart('vlGDia')?.setOption({ ...o, legend: { ...o.legend, top: 0, right: 0 }, grid: { ...o.grid, top: 34 },
+        tooltip: { ...o.tooltip, axisPointer: { type: 'shadow' }, formatter: (ps) => { const tot = ps.filter((p) => p.seriesName !== 'Comparación (total)').reduce((s, p) => s + Number(p.value || 0), 0);
+          return `<b>${esc(ps[0].axisValue)}</b><br>${ps.map((p) => `${p.marker}${esc(p.seriesName)}: <b>${pesos(p.value)}</b>`).join('<br>')}<br>Total: <b>${pesos(tot)}</b>`; } },
+        xAxis: { ...o.xAxis, type: 'category', data: dias.map(etq), axisLabel: { ...o.xAxis.axisLabel, hideOverlap: true } }, yAxis: { ...o.yAxis, type: 'value' }, series }, true);
+    }
+
+    // Ticket promedio (línea) y comprobantes (barras) por día.
+    $('vlGTicketDia').closest('.vl-card').hidden = unDia;
+    if (!unDia) {
+      const pd = Object.fromEntries((r.por_dia || []).map((x) => [x.fecha, x]));
+      const o = baseOpts();
+      if (!(r.por_dia || []).length) vacio('vlGTicketDia');
+      else chart('vlGTicketDia')?.setOption({ ...o, legend: { ...o.legend, top: 0, right: 0 }, grid: { ...o.grid, top: 34 },
+        tooltip: { ...o.tooltip, axisPointer: { type: 'shadow' } },
+        xAxis: { ...o.xAxis, type: 'category', data: dias.map(etq), axisLabel: { ...o.xAxis.axisLabel, hideOverlap: true } },
+        yAxis: [{ ...o.yAxis, type: 'value', axisLabel: { ...o.yAxis.axisLabel, formatter: (v) => fmtNum.format(v) } }, { ...o.yAxis, type: 'value', splitLine: { show: false } }],
+        series: [
+          { name: 'Comprobantes', type: 'bar', barMaxWidth: 30, itemStyle: { color: P[6], borderRadius: [3, 3, 0, 0] }, data: dias.map((d) => Number(pd[d]?.cant || 0)), tooltip: { valueFormatter: (v) => fmtNum.format(v) } },
+          { name: 'Ticket promedio', type: 'line', yAxisIndex: 1, smooth: true, symbol: 'circle', symbolSize: 6, lineStyle: { color: P[0], width: 2.5 }, itemStyle: { color: P[0] },
+            data: dias.map((d) => (Number(pd[d]?.cant) ? Math.round(Number(pd[d].total) / Number(pd[d].cant)) : null)), tooltip: { valueFormatter: (v) => (v == null ? '—' : pesos(v)) } }
+        ] }, true);
+    }
+
+    // Mapa de calor día de la semana × hora.
+    const dh = g.dia_hora || [];
+    if (!dh.length) vacio('vlGCalor', 'Sin horas registradas');
+    else {
+      const horas = dh.map((x) => x.hora); const hMin = Math.min(...horas); const hMax = Math.max(...horas);
+      const hs = []; for (let h = hMin; h <= hMax; h++) hs.push(h);
+      const conDato = [1, 2, 3, 4, 5, 6, 0].filter((d) => dh.some((x) => x.dow === d)); // lunes primero
+      const datos = []; let tope = 0;
+      conDato.forEach((d, yi) => hs.forEach((h, xi) => { const x = dh.find((z) => z.dow === d && z.hora === h); const v = x ? Number(x.total) : 0; tope = Math.max(tope, v); datos.push([xi, yi, v, x ? Number(x.cant) : 0, Math.sqrt(Math.max(0, v))]); }));
+      const o = baseOpts();
+      const NOMD = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+      chart('vlGCalor')?.setOption({ textStyle: o.textStyle, grid: { left: 8, right: 14, top: 8, bottom: 44, containLabel: true },
+        tooltip: { ...o.tooltip, trigger: 'item', formatter: (p) => `<b>${NOMD[conDato[p.value[1]]]} ${String(hs[p.value[0]]).padStart(2, '0')} h</b><br>${pesos(p.value[2])} · ${fmtNum.format(p.value[3])} comp.` },
+        xAxis: { type: 'category', data: hs.map((h) => `${String(h).padStart(2, '0')} h`), axisLine: { show: false }, axisTick: { show: false }, axisLabel: o.xAxis.axisLabel },
+        yAxis: { type: 'category', data: conDato.map((d) => DIAS_SEM[d]), axisLine: { show: false }, axisTick: { show: false }, axisLabel: { color: texto, fontSize: 12.5, fontWeight: 500 } },
+        // Color por raíz cuadrada: con una hora pico muy alta, el resto ya no queda todo del mismo celeste.
+        visualMap: { dimension: 4, min: 0, max: Math.sqrt(tope) || 1, orient: 'horizontal', left: 'center', bottom: 0, itemWidth: 10, itemHeight: 160, text: ['más', 'menos'], textStyle: { color: muted, fontSize: 11.5 },
+          inRange: { color: oscuro() ? ['#1c212a', '#1e3a8a', '#60a5fa'] : ['#f1f5f9', '#93c5fd', '#1d4ed8'] } },
+        series: [{ type: 'heatmap', data: datos, itemStyle: { borderColor: css('--lj-surface'), borderWidth: 2, borderRadius: 3 },
+          label: { show: !esMovil() && hs.length <= 14, formatter: (p) => (p.value[2] ? corto(p.value[2]) : ''), fontSize: 10.5, color: texto } }] }, true);
+    }
+
+    // Promedio por día de la semana (total del día ÷ días con venta).
+    const ds = g.dia_semana || [];
+    if (!ds.length) vacio('vlGSemana');
+    else {
+      const orden = [1, 2, 3, 4, 5, 6, 0].filter((d) => ds.some((x) => x.dow === d));
+      const o = baseOpts();
+      chart('vlGSemana')?.setOption({ ...o,
+        tooltip: { ...o.tooltip, axisPointer: { type: 'shadow' }, formatter: (ps) => { const x = ds.find((z) => z.dow === orden[ps[0].dataIndex]); return `<b>${esc(ps[0].axisValue)}</b><br>Promedio: <b>${pesos(ps[0].value)}</b><br>${fmtNum.format(x.dias)} día(s) · ${pesos(x.total)} en total`; } },
+        xAxis: { ...o.xAxis, type: 'category', data: orden.map((d) => DIAS_SEM[d]) }, yAxis: { ...o.yAxis, type: 'value' },
+        series: [{ type: 'bar', barMaxWidth: 34, itemStyle: { color: P[0], borderRadius: [4, 4, 0, 0] }, data: orden.map((d) => { const x = ds.find((z) => z.dow === d); return Math.round(Number(x.total) / Math.max(1, Number(x.dias))); }),
+          label: { show: !esMovil(), position: 'top', color: texto, fontSize: 11.5, fontWeight: 600, formatter: (x) => corto(x.value) } }] }, true);
+    }
+
+    // Tamaño de los tickets (cuántos comprobantes caen en cada tramo de importe).
+    const tk = g.tickets || [];
+    if (!tk.some((t) => Number(t.cant))) vacio('vlGTickets');
+    else {
+      const o = baseOpts(); const totC = tk.reduce((s, t) => s + Number(t.cant), 0);
+      chart('vlGTickets')?.setOption({ ...o,
+        tooltip: { ...o.tooltip, axisPointer: { type: 'shadow' }, formatter: (ps) => { const t = tk[ps[0].dataIndex]; return `<b>${esc(etiquetaTramo(t))}</b><br>${fmtNum.format(t.cant)} comprobantes (${fmtNum.format(Math.round(t.cant / totC * 100))}%)<br>${pesos(t.total)} vendidos`; } },
+        xAxis: { ...o.xAxis, type: 'category', data: tk.map(etiquetaTramo), axisLabel: { ...o.xAxis.axisLabel, interval: 0, rotate: esMovil() ? 30 : 0, fontSize: 11 } },
+        yAxis: { ...o.yAxis, type: 'value', axisLabel: { ...o.yAxis.axisLabel, formatter: (v) => fmtNum.format(v) } },
+        series: [{ type: 'bar', barMaxWidth: 40, itemStyle: { color: P[0], borderRadius: [4, 4, 0, 0] }, data: tk.map((t) => Number(t.cant)),
+          label: { show: true, position: 'top', color: texto, fontSize: 11.5, fontWeight: 600, formatter: (x) => `${fmtNum.format(Math.round(x.value / totC * 100))}%` } }] }, true);
+    }
+
+    // Medios de cobro por día (apilado).
+    $('vlGMedioDia').closest('.vl-card').hidden = unDia;
+    if (!unDia) {
+      const dm = g.dia_medio || [];
+      if (!dm.length) vacio('vlGMedioDia');
+      else {
+        const sumaM = (m) => dm.filter((x) => x.medio === m).reduce((s, x) => s + Number(x.total), 0);
+        const medios = [...new Set(dm.map((x) => x.medio))].sort((a, b) => sumaM(b) - sumaM(a));
+        const o = baseOpts();
+        chart('vlGMedioDia')?.setOption({ ...o, legend: { ...o.legend, top: 0, left: 0, type: 'scroll' }, grid: { ...o.grid, top: 34 },
+          tooltip: { ...o.tooltip, axisPointer: { type: 'shadow' }, valueFormatter: pesos },
+          xAxis: { ...o.xAxis, type: 'category', data: dias.map(etq), axisLabel: { ...o.xAxis.axisLabel, hideOverlap: true } }, yAxis: { ...o.yAxis, type: 'value' },
+          series: medios.map((m, i) => ({ name: m, type: 'bar', stack: 'm', barMaxWidth: 34, itemStyle: { color: P[i % P.length] }, data: dias.map((d) => Number((dm.find((x) => x.fecha === d && x.medio === m) || {}).total || 0)) })) }, true);
+      }
+    }
+
+    // Cajeras: mañana y tarde apiladas.
+    const cj = (g.cajeras || []).filter((u) => Number(u.total) > 0).slice(0, 10).reverse();
+    if (cj.length) {
+      const o = baseOpts();
+      chart('vlGCajas')?.setOption({ ...o, legend: { ...o.legend, top: 0, right: 0 }, grid: { ...o.grid, top: 30, right: 70 },
+        tooltip: { ...o.tooltip, axisPointer: { type: 'shadow' }, formatter: (ps) => { const u = cj[ps[0].dataIndex]; return `<b>${esc(nombreCajera(u.usuario))}</b><br>Mañana: ${pesos(u.manana)}<br>Tarde: ${pesos(u.tarde)}<br>${fmtNum.format(u.cant)} comprobantes · ticket ${pesos(u.ticket)}`; } },
+        xAxis: { ...o.yAxis, type: 'value', axisLabel: { ...o.yAxis.axisLabel, show: !esMovil() } },
+        yAxis: { type: 'category', data: cj.map((u) => nombreCajera(u.usuario)), axisLabel: { color: texto, fontSize: 12.5, fontWeight: 500 }, axisLine: { lineStyle: { color: borde } }, axisTick: { show: false } },
+        series: [
+          { name: 'Mañana', type: 'bar', stack: 'c', barMaxWidth: 22, itemStyle: { color: P[0] }, data: cj.map((u) => Number(u.manana)) },
+          { name: 'Tarde', type: 'bar', stack: 'c', barMaxWidth: 22, itemStyle: { color: P[2], borderRadius: [0, 4, 4, 0] }, data: cj.map((u) => Number(u.tarde)),
+            label: { show: true, position: 'right', color: texto, fontSize: 12, fontWeight: 600, formatter: (x) => corto(Number(cj[x.dataIndex].total)) } }
+        ] }, true);
+    }
+
+    pintarTablaProductos();
+    requestAnimationFrame(ajustarGraficos);
+  }
+
+  // Ranking completo de productos con buscador (muestra 50; el Excel trae todos).
+  function pintarTablaProductos() {
+    const el = $('vlPTabla'); if (!el || !st.gx?.promesa) return;
+    st.gx.promesa.then((g) => {
+      const todos = g?.productos || [];
+      const q = String($('vlPBuscar')?.value || '').trim().toLowerCase();
+      const tot = todos.reduce((s, p) => s + Number(p.importe || 0), 0);
+      const lista = todos.map((p, i) => ({ ...p, pos: i + 1 })).filter((p) => !q || `${p.desc} ${p.cod}`.toLowerCase().includes(q));
+      $('vlPNota').textContent = `${fmtNum.format(todos.length)} productos${q ? ` · ${fmtNum.format(lista.length)} coinciden` : ''}`;
+      if (!lista.length) { el.innerHTML = '<div class="vl-vacio">Sin productos</div>'; return; }
+      el.innerHTML = `<table><thead><tr><th>#</th><th>Producto</th><th class="n">Cantidad</th><th class="n">Comprobantes</th><th class="n">Importe</th><th class="n">% del total</th></tr></thead><tbody>${
+        lista.slice(0, 50).map((p) => { const pc = tot ? Number(p.importe) / tot * 100 : 0; return `<tr><td class="m">${p.pos}</td><td>${esc(oracion(p.desc || p.cod))} <small>${esc(p.cod || '')}</small></td><td class="n">${fmtNum.format(Math.round(Number(p.cantidad) * 100) / 100)}</td><td class="n">${fmtNum.format(p.comp)}</td><td class="n"><b>${pesos(p.importe)}</b></td><td class="n"><span class="vl-ptabla-pc"><i style="width:${Math.min(100, pc * 4).toFixed(1)}%"></i></span>${fmtNum.format(Math.round(pc * 10) / 10)}%</td></tr>`; }).join('')
+      }</tbody></table>${lista.length > 50 ? `<p class="vl-ptabla-mas">Se muestran 50 de ${fmtNum.format(lista.length)}. El Excel trae la lista completa.</p>` : ''}`;
+    }).catch(() => {});
+  }
+
+  // Excel con todo lo de la pestaña: una hoja por gráfico + una hoja con las imágenes de los gráficos.
+  async function excelGraficos() {
+    const btn = $('vlGExcel');
+    if (btn.getAttribute('aria-busy') === 'true') return;
+    btn.setAttribute('aria-busy', 'true');
+    try {
+      await window.ljLib?.('exceljs');
+      if (!window.ExcelJS) throw new Error('No se pudo cargar la librería de Excel.');
+      const r = st.resumen || {};
+      const g = await datosGx();
+      const unDia = st.rango.desde === st.rango.hasta;
+      const dias = []; for (let d = st.rango.desde; d <= st.rango.hasta; d = sumarDias(d, 1)) dias.push(d);
+      const NOMD = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+      const fecha = (iso) => new Date(`${iso}T12:00:00Z`);
+      const PESO = '"$" #,##0.00'; const NUM = '#,##0'; const PCT = '0.0%';
+      const wb = new window.ExcelJS.Workbook(); wb.creator = 'La Jamonera';
+      const hoja = (nombre, cols, filas, fmt = {}) => {
+        const ws = wb.addWorksheet(nombre);
+        ws.columns = cols.map(([header, key, width]) => ({ header, key, width }));
+        filas.forEach((f) => ws.addRow(f));
+        Object.entries(fmt).forEach(([k, f]) => { ws.getColumn(k).numFmt = f; });
+        const c = ws.getRow(1); c.font = { bold: true, color: { argb: 'FFFFFFFF' } }; c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1F2A44' } }; c.height = 22; c.alignment = { vertical: 'middle' };
+        ws.views = [{ state: 'frozen', ySplit: 1 }];
+        if (filas.length) ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: cols.length } };
+        return ws;
+      };
+      const conVenta = (r.por_dia || []).filter((x) => Number(x.total) > 0);
+      const turnoTxt = st.turno ? (st.turno === 'manana' ? 'mañana (hasta 16:29)' : 'tarde (desde 16:30)') : 'todo el día';
+      const filasRes = [
+        ['Período', `${fechaCorta(st.rango.desde)} al ${fechaCorta(st.rango.hasta)}`], ['Empresa', st.empresa ? String(st.empresa) : 'todas'],
+        ['Turno', turnoTxt], ['Cajeras', st.cajeras.length ? st.cajeras.map(nombreCajera).join(', ') : 'todas'], ['', ''],
+        ['Vendido (neto de notas de crédito)', Number(r.neto || 0), PESO], ['Facturado', Number(r.facturado || 0), PESO],
+        ['Notas de crédito', Number(r.nc_total || 0), PESO], ['Cantidad de notas de crédito', Number(r.nc_cant || 0), NUM],
+        ['Comprobantes', Number(r.comprobantes || 0), NUM], ['Ticket promedio', Number(r.ticket || 0), PESO],
+        ['Días con venta', conVenta.length, NUM],
+        ['Promedio por día con venta', conVenta.length ? conVenta.reduce((s, x) => s + Number(x.total), 0) / conVenta.length : 0, PESO],
+        ['Mejor día', g.mejor_dia ? `${fechaCorta(g.mejor_dia.fecha)} · ${pesos(g.mejor_dia.total)}` : ''],
+        ['Día más flojo', g.peor_dia ? `${fechaCorta(g.peor_dia.fecha)} · ${pesos(g.peor_dia.total)}` : ''],
+        ['Productos distintos vendidos', (g.productos || []).length, NUM]
+      ];
+      const rs = hoja('Resumen', [['Dato', 'k', 34], ['Valor', 'v', 30]], filasRes.map(([k, v]) => ({ k, v })));
+      filasRes.forEach(([, , f], i) => { if (f) rs.getCell(i + 2, 2).numFmt = f; });
+      const pd = Object.fromEntries((r.por_dia || []).map((x) => [x.fecha, x]));
+      const tv = (d, t) => (g.dia_turno || []).find((x) => x.fecha === d && x.turno === t) || {};
+      const cmp = st.comparar ? st.resumenComp : null; const cr = cmp ? rangoComparar(st.rango, st.clave) : null;
+      const cd = cmp ? Object.fromEntries((cmp.por_dia || []).map((x) => [x.fecha, Number(x.total)])) : {};
+      hoja('Por día', [['Fecha', 'f', 12], ['Día', 'd', 11], ['Total', 't', 15], ['Mañana', 'm', 15], ['Tarde', 'ta', 15], ['Comprobantes', 'c', 13], ['Comp. mañana', 'cm', 13], ['Comp. tarde', 'ct', 12], ['Ticket promedio', 'tk', 15], ...(cmp ? [['Comparación', 'cp', 15], ['Variación', 'va', 11]] : [])],
+        dias.map((d, i) => { const x = pd[d] || {}; const tot = Number(x.total || 0); const cant = Number(x.cant || 0); const cp = cmp ? (cd[sumarDias(cr.desde, i)] || 0) : null;
+          return { f: fecha(d), d: NOMD[diaSemana(d)], t: tot, m: Number(tv(d, 'manana').total || 0), ta: Number(tv(d, 'tarde').total || 0), c: cant, cm: Number(tv(d, 'manana').cant || 0), ct: Number(tv(d, 'tarde').cant || 0), tk: cant ? tot / cant : null, cp, va: cmp && cp ? tot / cp - 1 : null }; }),
+        { f: 'dd/mm/yyyy', t: PESO, m: PESO, ta: PESO, c: NUM, cm: NUM, ct: NUM, tk: PESO, ...(cmp ? { cp: PESO, va: PCT } : {}) });
+      hoja('Por hora', [['Hora', 'h', 9], ['Total', 't', 15], ['Comprobantes', 'c', 13], ['% del total', 'p', 11]],
+        (r.por_hora || []).map((x) => ({ h: `${String(x.hora).padStart(2, '0')}:00`, t: Number(x.total), c: Number(x.cant), p: Number(r.neto) ? Number(x.total) / Number(r.neto) : null })), { t: PESO, c: NUM, p: PCT });
+      const dh = g.dia_hora || [];
+      if (dh.length) {
+        const hs = [...new Set(dh.map((x) => x.hora))].sort((a, b) => a - b);
+        const ws = hoja('Día y hora', [['Día', 'd', 12], ...hs.map((h) => [`${String(h).padStart(2, '0')} h`, `h${h}`, 12]), ['Total', 'tot', 15]],
+          [1, 2, 3, 4, 5, 6, 0].filter((d) => dh.some((x) => x.dow === d)).map((d) => { const f = { d: NOMD[d] }; let tot = 0; hs.forEach((h) => { const v = Number((dh.find((x) => x.dow === d && x.hora === h) || {}).total || 0); f[`h${h}`] = v || null; tot += v; }); f.tot = tot; return f; }));
+        hs.forEach((h) => { ws.getColumn(`h${h}`).numFmt = PESO; }); ws.getColumn('tot').numFmt = PESO;
+      }
+      hoja('Día de la semana', [['Día', 'd', 12], ['Días con venta', 'n', 14], ['Total', 't', 15], ['Promedio por día', 'p', 16], ['Comprobantes', 'c', 13]],
+        [1, 2, 3, 4, 5, 6, 0].map((d) => (g.dia_semana || []).find((x) => x.dow === d)).filter(Boolean).map((x) => ({ d: NOMD[x.dow], n: Number(x.dias), t: Number(x.total), p: Number(x.total) / Math.max(1, Number(x.dias)), c: Number(x.cant) })), { n: NUM, t: PESO, p: PESO, c: NUM });
+      const totTk = (g.tickets || []).reduce((s, t) => s + Number(t.cant), 0);
+      hoja('Tamaño de tickets', [['Tramo', 'tr', 22], ['Comprobantes', 'c', 13], ['% de comprobantes', 'pc', 17], ['Vendido', 't', 15]],
+        (g.tickets || []).map((t) => ({ tr: etiquetaTramo(t), c: Number(t.cant), pc: totTk ? Number(t.cant) / totTk : null, t: Number(t.total) })), { c: NUM, pc: PCT, t: PESO });
+      hoja('Medios de cobro', [['Medio', 'm', 24], ['Total', 't', 15], ['Comprobantes', 'c', 13], ['% del total', 'p', 11]],
+        (r.por_medio || []).map((x) => ({ m: x.medio, t: Number(x.total), c: Number(x.cant), p: Number(r.neto) ? Number(x.total) / Number(r.neto) : null })), { t: PESO, c: NUM, p: PCT });
+      if (!unDia && (g.dia_medio || []).length) {
+        const medios = [...new Set(g.dia_medio.map((x) => x.medio))];
+        const ws = hoja('Medios por día', [['Fecha', 'f', 12], ...medios.map((m, i) => [m, `m${i}`, 16])],
+          dias.map((d) => { const f = { f: fecha(d) }; medios.forEach((m, i) => { f[`m${i}`] = Number((g.dia_medio.find((x) => x.fecha === d && x.medio === m) || {}).total || 0) || null; }); return f; }));
+        ws.getColumn('f').numFmt = 'dd/mm/yyyy'; medios.forEach((_, i) => { ws.getColumn(`m${i}`).numFmt = PESO; });
+      }
+      const totP = (g.productos || []).reduce((s, p) => s + Number(p.importe || 0), 0);
+      hoja('Productos', [['#', 'n', 6], ['Código', 'cod', 10], ['Producto', 'desc', 40], ['Unidad', 'u', 8], ['Cantidad', 'c', 12], ['Comprobantes', 'cp', 13], ['Importe', 'i', 15], ['% del total', 'p', 11]],
+        (g.productos || []).map((p, i) => ({ n: i + 1, cod: p.cod, desc: p.desc, u: p.unidad, c: Number(p.cantidad), cp: Number(p.comp), i: Number(p.importe), p: totP ? Number(p.importe) / totP : null })), { c: '#,##0.##', cp: NUM, i: PESO, p: PCT });
+      hoja('Cajeras', [['Cajera', 'u', 20], ['Total', 't', 15], ['Mañana', 'm', 15], ['Tarde', 'ta', 15], ['Comprobantes', 'c', 13], ['Ticket promedio', 'tk', 15], ['Notas de crédito', 'nc', 15], ['Cant. NC', 'ncc', 9], ['Días', 'd', 7]],
+        (g.cajeras || []).map((u) => ({ u: nombreCajera(u.usuario), t: Number(u.total), m: Number(u.manana), ta: Number(u.tarde), c: Number(u.cant), tk: Number(u.ticket), nc: Number(u.nc_total), ncc: Number(u.nc_cant), d: Number(u.dias) })), { t: PESO, m: PESO, ta: PESO, c: NUM, tk: PESO, nc: PESO, ncc: NUM, d: NUM });
+      const nomEmp = { 1: 'Facturación', 2: 'Registradoras' };
+      hoja('Empresa y factura', [['Grupo', 'g', 12], ['Nombre', 'n', 22], ['Total', 't', 15], ['Comprobantes', 'c', 13]],
+        [...(r.por_empresa || []).map((e) => ({ g: 'Empresa', n: `${e.empresa} · ${nomEmp[e.empresa] || ''}`, t: Number(e.total), c: Number(e.cant) })), ...(r.por_letra || []).map((l) => ({ g: 'Factura', n: l.letra, t: Number(l.total), c: Number(l.cant) }))], { t: PESO, c: NUM });
+      // Imágenes de los gráficos visibles, en fondo blanco.
+      const wsI = wb.addWorksheet('Gráficos');
+      wsI.getColumn(1).width = 3;
+      let fila = 1;
+      const titulos = { vlGDia: 'Ventas por día · mañana y tarde', vlGTicketDia: 'Ticket promedio y comprobantes por día', vlGHora: 'Ventas por hora', vlGMedios: 'Medios de cobro', vlGCalor: 'Mapa de calor · día y hora', vlGSemana: 'Promedio por día de la semana', vlGTickets: 'Tamaño de los tickets', vlGMedioDia: 'Medios de cobro por día', vlGTop: 'Productos más vendidos', vlGCajas: 'Ventas por cajera', vlGEmpresa: 'Empresa y tipo de factura' };
+      Object.entries(titulos).forEach(([id, t]) => {
+        const c = st.charts[id]; const el = $(id);
+        if (!c || !el || el.closest('[hidden]') || !el.offsetWidth) return;
+        const w = el.offsetWidth; const h = el.offsetHeight;
+        const url = c.getDataURL({ type: 'png', pixelRatio: 2, backgroundColor: '#ffffff' });
+        wsI.getCell(fila, 2).value = t; wsI.getCell(fila, 2).font = { bold: true, size: 13 };
+        const img = wb.addImage({ base64: url, extension: 'png' });
+        const ancho = Math.min(900, w); const alto = Math.round(h * ancho / w);
+        wsI.addImage(img, { tl: { col: 1, row: fila }, ext: { width: ancho, height: alto } });
+        fila += Math.ceil(alto / 20) + 3;
+      });
+      const buf = await wb.xlsx.writeBuffer();
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+      a.download = `ventas-graficos_${st.rango.desde}_${st.rango.hasta}.xlsx`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+      notify('success', 'Excel listo', `Resumen, ${fmtNum.format((g.productos || []).length)} productos, cajeras, días, horas y las imágenes de los gráficos.`);
+    } catch (e) {
+      notify('error', 'No se pudo armar el Excel', textoError(e));
+    } finally { btn.removeAttribute('aria-busy'); }
   }
 
   // ---- Gráficos de la conciliación MP ↔ IM5 (mismo período y empresa que arriba) ----
@@ -453,7 +754,7 @@
       const tot = dias.reduce((s, d) => s + claves.reduce((a2, k) => a2 + Number(d[k] || 0), 0), 0);
       $('vcGEstadoNota').textContent = `${fmtNum.format(tot)} cobros`;
       chart('vcGEstado')?.setOption({ ...o,
-        legend: { top: 0, left: 0, type: 'scroll', textStyle: { color: muted }, itemWidth: 12, itemHeight: 8 },
+        legend: { top: 0, left: 0, type: 'scroll', textStyle: { color: muted, fontSize: 12.5 }, itemWidth: 12, itemHeight: 8 },
         grid: { ...o.grid, top: 34 },
         tooltip: { ...o.tooltip, axisPointer: { type: 'shadow' }, valueFormatter: (v) => `${fmtNum.format(v)} cobros` },
         xAxis: { ...o.xAxis, type: 'category', data: dias.map((d) => etiqueta(d.fecha)), axisLabel: { color: muted, hideOverlap: true } },
@@ -469,7 +770,7 @@
       const cob = dias.reduce((s, d) => s + Number(d.cobrado || 0), 0); const com = dias.reduce((s, d) => s + Number(d.comision || 0), 0);
       $('vcGPlataNota').textContent = `Comisión: ${pesos(com)} (${pct(cob ? com / cob * 100 : 0)})`;
       chart('vcGPlata')?.setOption({ ...o,
-        legend: { top: 0, right: 0, textStyle: { color: muted }, itemWidth: 12, itemHeight: 8 },
+        legend: { top: 0, right: 0, textStyle: { color: muted, fontSize: 12.5 }, itemWidth: 12, itemHeight: 8 },
         tooltip: { ...o.tooltip, axisPointer: { type: 'shadow' }, valueFormatter: pesos },
         xAxis: { ...o.xAxis, type: 'category', data: dias.map((d) => etiqueta(d.fecha)), axisLabel: { color: muted, hideOverlap: true } },
         yAxis: [{ ...o.yAxis, type: 'value' }, { ...o.yAxis, type: 'value', splitLine: { show: false }, axisLabel: { color: muted, formatter: corto } }],
@@ -494,8 +795,8 @@
         grid: { ...o.grid, right: 64 },
         xAxis: { ...o.yAxis, type: 'value', axisLabel: { color: muted, formatter: (v) => `${v}%`, show: !esMovil() } },
         yAxis: { type: 'category', data: filas.map((m) => m.medio), axisLabel: { color: texto, fontSize: 11 }, axisLine: { lineStyle: { color: css('--lj-border') } }, axisTick: { show: false } },
-        series: [{ type: 'bar', barMaxWidth: 22, data: filas.map((m, i) => { const col = P[(i + 4) % P.length]; return { value: Math.round(Number(m.comision) / Number(m.cobrado_mp) * 1000) / 10, itemStyle: { color: degrade(aclarar(col, 0.55), col, true), borderRadius: [0, 4, 4, 0] } }; }),
-          label: { show: true, position: 'right', color: muted, fontSize: 11, formatter: (x) => `${pct(x.value)}` } }]
+        series: [{ type: 'bar', barMaxWidth: 22, data: filas.map((m, i) => { const col = P[0]; return { value: Math.round(Number(m.comision) / Number(m.cobrado_mp) * 1000) / 10, itemStyle: { color: degrade(aclarar(col, 0.55), col, true), borderRadius: [0, 4, 4, 0] } }; }),
+          label: { show: true, position: 'right', color: css('--lj-text'), fontSize: 12, fontWeight: 600, formatter: (x) => `${pct(x.value)}` } }]
       }, true);
     }
 
@@ -510,8 +811,8 @@
         grid: { ...o.grid, right: 64 },
         xAxis: { ...o.yAxis, type: 'value', axisLabel: { color: muted, formatter: (v) => `${v} d`, show: !esMovil() } },
         yAxis: { type: 'category', data: filas.map((m) => m.medio), axisLabel: { color: texto, fontSize: 11 }, axisLine: { lineStyle: { color: css('--lj-border') } }, axisTick: { show: false } },
-        series: [{ type: 'bar', barMaxWidth: 22, data: filas.map((m, i) => { const col = P[(i + 5) % P.length]; return { value: Number(m.dias_lib), itemStyle: { color: degrade(aclarar(col, 0.55), col, true), borderRadius: [0, 4, 4, 0] } }; }),
-          label: { show: true, position: 'right', color: muted, fontSize: 11, formatter: (x) => (Number(x.value) < 1 ? 'en el día' : `${fmtNum.format(x.value)} días`) } }]
+        series: [{ type: 'bar', barMaxWidth: 22, data: filas.map((m, i) => { const col = P[0]; return { value: Number(m.dias_lib), itemStyle: { color: degrade(aclarar(col, 0.55), col, true), borderRadius: [0, 4, 4, 0] } }; }),
+          label: { show: true, position: 'right', color: css('--lj-text'), fontSize: 12, fontWeight: 600, formatter: (x) => (Number(x.value) < 1 ? 'en el día' : `${fmtNum.format(x.value)} días`) } }]
       }, true);
     }
 
@@ -543,8 +844,8 @@
         grid: { ...o.grid, right: 48 },
         xAxis: { ...o.yAxis, type: 'value', axisLabel: { color: muted, formatter: (v) => fmtNum.format(v), show: !esMovil() } },
         yAxis: { type: 'category', data: filas.map((u) => u.usuario), axisLabel: { color: texto, fontSize: 11 }, axisLine: { lineStyle: { color: css('--lj-border') } }, axisTick: { show: false } },
-        series: [{ type: 'bar', barMaxWidth: 22, data: filas.map((u) => ({ value: Number(u.n), itemStyle: { color: degrade(aclarar('#d97706', 0.5), '#d97706', true), borderRadius: [0, 4, 4, 0] } })),
-          label: { show: true, position: 'right', color: muted, fontSize: 11, formatter: (x) => fmtNum.format(x.value) } }]
+        series: [{ type: 'bar', barMaxWidth: 22, data: filas.map((u) => ({ value: Number(u.n), itemStyle: { color: PALETA()[0], borderRadius: [0, 4, 4, 0] } })),
+          label: { show: true, position: 'right', color: css('--lj-text'), fontSize: 12, fontWeight: 600, formatter: (x) => fmtNum.format(x.value) } }]
       }, true);
     }
     requestAnimationFrame(ajustarGraficos);
@@ -554,7 +855,8 @@
 
   // ---------- Datos ----------
   async function resumen(desde, hasta) {
-    const { data, error } = await st.sb.rpc('ventas_resumen', { p_desde: desde, p_hasta: hasta, p_empresa: st.empresa });
+    const { data, error } = await st.sb.rpc('ventas_resumen', { p_desde: desde, p_hasta: hasta, p_empresa: st.empresa,
+      p_turno: st.turno, p_usuarios: st.cajeras.length ? st.cajeras : null });
     if (error) throw error;
     return data;
   }
@@ -565,15 +867,15 @@
     st.resumen = null; st.resumenComp = null; pintarKpis();
     const comp = rangoComparar(st.rango, st.clave);
     const periodo = st.rango.desde === st.rango.hasta ? fechaCorta(st.rango.desde) : `${fechaCorta(st.rango.desde)} al ${fechaCorta(st.rango.hasta)}`;
-    $('vlComparando').innerHTML = `${st.notaUltimo ? `<span class="vl-nota-ultimo"><i class="fa-solid fa-circle-info"></i>${esc(st.notaUltimo)}</span>` : ''}<i class="fa-regular fa-calendar"></i>${esc(periodo)}${st.comparar ? ` · comparando con ${esc(comp.texto)} (${esc(fechaCorta(comp.desde))}${comp.desde !== comp.hasta ? ` al ${esc(fechaCorta(comp.hasta))}` : ''})` : ''}`;
+    $('vlComparando').innerHTML = `${st.notaUltimo ? `<span class="vl-nota-ultimo"><i class="fa-solid fa-circle-info"></i>${esc(st.notaUltimo)}</span>` : ''}<i class="fa-regular fa-calendar"></i>${esc(periodo)}${st.comparar ? ` · comparando con ${esc(comp.texto)} (${esc(fechaCorta(comp.desde))}${comp.desde !== comp.hasta ? ` al ${esc(fechaCorta(comp.hasta))}` : ''})` : ''}${htmlFiltrosActivos()}`;
     try {
       // El catálogo (foto y vínculo del producto más vendido) se espera junto: así la tarjeta sale completa de una.
       const [r, c] = await Promise.all([resumen(st.rango.desde, st.rango.hasta), st.comparar ? resumen(comp.desde, comp.hasta) : Promise.resolve(null),
         Promise.resolve(cargarCatalogo()).catch(() => null)]);
       if (seq !== st.seqResumen) return;
-      st.resumen = r; st.resumenComp = c;
+      st.resumen = r; st.resumenComp = c; pintarCajeras();
       // «Hoy» sin ventas todavía (temprano, domingo, feriado): se muestra el último día con ventas, aclarado arriba.
-      if (st.clave === 'hoy' && !Number(r?.comprobantes || 0)) {
+      if (st.clave === 'hoy' && !hayFiltros() && !Number(r?.comprobantes || 0)) {
         let q = st.sb.from('im5_comprobantes').select('fecha').lt('fecha', st.rango.desde).eq('anulada', false).eq('tipo', 'FA');
         if (st.empresa) q = q.eq('empresa', st.empresa);
         const { data: ult } = await q.order('fecha', { ascending: false }).limit(1);
@@ -600,6 +902,9 @@
     let q = st.sb.from('im5_comprobantes').select(cols, count ? { count: 'exact' } : undefined)
       .gte('fecha', st.rango.desde).lte('fecha', st.rango.hasta);
     if (st.empresa) q = q.eq('empresa', st.empresa);
+    if (st.turno) q = q.eq('turno', st.turno);
+    // Cajera sin distinguir mayúsculas (IM5 manda «BRENDA» y «brenda»): ilike sin comodines = igual.
+    if (st.cajeras.length) q = q.or(st.cajeras.map((c) => `usuario.ilike."${c.replace(/["\\%_*]/g, '')}"`).join(','));
     const b = st.buscar.replace(/[,()*%\\]/g, ' ').trim();
     if (b) {
       if (/^\d+$/.test(b)) q = q.or(`numero.eq.${b},cliente.ilike.*${b}*,cod_cliente.eq.${b}`);
@@ -2001,10 +2306,39 @@
   const concVisible = () => $('vlTabs')?.querySelector('sl-tab[panel="conciliacion"]')?.active;
 
   // ---------- Eventos ----------
+  // ---------- Filtro por turno y cajera ----------
+  const TURNOS = { manana: { nombre: 'Mañana', horas: 'hasta 16:29', icono: 'fa-sun' }, tarde: { nombre: 'Tarde', horas: 'desde 16:30', icono: 'fa-moon' } };
+  const hayFiltros = () => Boolean(st.turno || st.cajeras.length);
+  const nombreCajera = (u) => String(u || '').replace(/^cajera?\s+/i, '').toLowerCase().replace(/(^|\s)\S/g, (x) => x.toUpperCase());
+  function htmlFiltrosActivos() {
+    if (!hayFiltros()) return '';
+    const p = [];
+    if (st.turno) p.push(`<span class="vl-filtro-pill"><i class="fa-regular ${TURNOS[st.turno].icono}"></i>${TURNOS[st.turno].nombre} · ${TURNOS[st.turno].horas}<button type="button" data-quitar-turno aria-label="Quitar filtro de turno">✕</button></span>`);
+    st.cajeras.forEach((c) => p.push(`<span class="vl-filtro-pill"><i class="fa-regular fa-user"></i>${esc(nombreCajera(c))}<button type="button" data-quitar-cajera="${esc(c)}" aria-label="Quitar ${esc(nombreCajera(c))}">✕</button></span>`));
+    return ` · filtrado por ${p.join('')}<button type="button" class="vl-filtro-limpiar" data-limpiar-filtros>Limpiar filtros</button>`;
+  }
+  // Botones de cajera: las del período con el filtro de turno (r.cajeras); las elegidas siguen aunque no tengan ventas.
+  function pintarCajeras() {
+    const cont = $('vlCajeras'); if (!cont) return;
+    const lista = [...(st.resumen?.cajeras || [])].filter((x) => x.usuario !== 'Sin dato');
+    st.cajeras.forEach((c) => { if (!lista.some((x) => x.usuario === c)) lista.push({ usuario: c, cant: 0 }); });
+    const abierto = cont.classList.contains('open');
+    const etiqueta = st.cajeras.length ? st.cajeras.map(nombreCajera).join(', ') : 'Todas';
+    const item = (val, txt, cant, on) => `<button type="button" role="menuitemcheckbox" aria-checked="${on}" class="vl-dd-it ${on ? 'is-on' : ''}" data-cajera="${esc(val)}"><span class="vl-dd-chk" aria-hidden="true"><i class="fa-solid fa-check"></i></span>${esc(txt)}${cant == null ? '' : `<span class="vl-dd-n">${fmtNum.format(cant)}</span>`}</button>`;
+    cont.innerHTML = `<button type="button" class="vl-dd-btn ${st.cajeras.length ? 'is-act' : ''}" data-dd-abrir aria-haspopup="true" aria-expanded="${abierto}"><span class="vl-dd-lbl">Cajera</span><b>${esc(etiqueta)}</b><i class="fa-solid fa-chevron-down" aria-hidden="true"></i></button>
+      <div class="vl-dd-menu" role="menu">${item('', 'Todas', null, !st.cajeras.length)}<div class="vl-dd-sep"></div>${lista.length ? lista.map((x) => item(x.usuario, nombreCajera(x.usuario), x.cant, st.cajeras.includes(x.usuario))).join('') : `<span class="vl-dd-vacio">${st.resumen ? 'Sin ventas en el período' : 'Cargando…'}</span>`}</div>`;
+  }
+  function pintarTurno() {
+    document.querySelectorAll('[data-turno]').forEach((b) => b.classList.toggle('active', (b.dataset.turno || '') === (st.turno || '')));
+  }
+  function aplicarFiltros() {
+    st.pagina = 0; pintarTurno(); pintarCajeras();
+    cargarResumen(); cargarTabla();
+  }
   function elegirRango(clave, rango) {
     st.clave = clave; st.rango = rango; st.pagina = 0; st.notaUltimo = '';
     document.querySelectorAll('[data-rango]').forEach((b) => b.classList.toggle('active', b.dataset.rango === clave));
-    $('vlRangoTexto').textContent = clave === 'custom' ? `${fechaCorta(rango.desde)} – ${fechaCorta(rango.hasta)}` : 'Elegir fechas';
+    $('vlRangoTexto').textContent = clave === 'custom' ? `${fechaCorta(rango.desde)} – ${fechaCorta(rango.hasta)}` : '';
     cargarResumen(); cargarTabla();
     if (concVisible()) cargarConciliacion();
   }
@@ -2028,7 +2362,27 @@
     }));
     $('vlEmpresa').addEventListener('sl-change', (e) => { const v = String(e.target.value); st.empresa = v === 'todas' ? null : Number(v); st.pagina = 0; cargarResumen(); cargarTabla(); });
     $('vlComparar').addEventListener('sl-change', (e) => { st.comparar = e.target.checked; cargarResumen(); });
+    document.querySelectorAll('[data-turno]').forEach((b) => b.addEventListener('click', () => { st.turno = b.dataset.turno || null; aplicarFiltros(); }));
+    $('vlCajeras').addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (e.target.closest('[data-dd-abrir]')) { $('vlCajeras').classList.toggle('open'); pintarCajeras(); return; }
+      const b = e.target.closest('[data-cajera]'); if (!b) return;
+      const c = b.dataset.cajera;
+      if (!c) st.cajeras = [];
+      else st.cajeras = st.cajeras.includes(c) ? st.cajeras.filter((x) => x !== c) : [...st.cajeras, c];
+      aplicarFiltros();
+    });
+    document.addEventListener('click', () => { if ($('vlCajeras').classList.contains('open')) { $('vlCajeras').classList.remove('open'); pintarCajeras(); } });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && $('vlCajeras').classList.contains('open')) { $('vlCajeras').classList.remove('open'); pintarCajeras(); } });
+    $('vlComparando').addEventListener('click', (e) => {
+      if (e.target.closest('[data-quitar-turno]')) { st.turno = null; aplicarFiltros(); return; }
+      const q = e.target.closest('[data-quitar-cajera]');
+      if (q) { st.cajeras = st.cajeras.filter((x) => x !== q.dataset.quitarCajera); aplicarFiltros(); return; }
+      if (e.target.closest('[data-limpiar-filtros]')) { st.turno = null; st.cajeras = []; aplicarFiltros(); }
+    });
     $('vlTopModo').addEventListener('sl-change', (e) => { st.topModo = String(e.target.value); pintarGraficos(); });
+    $('vlGExcel').addEventListener('click', excelGraficos);
+    $('vlPBuscar').addEventListener('sl-input', () => pintarTablaProductos());
     let tBuscar = 0;
     const onBuscar = (e) => { clearTimeout(tBuscar); tBuscar = setTimeout(() => { st.buscar = String(e.target.value ?? ''); st.pagina = 0; cargarTabla(); }, 350); };
     $('vlBuscar').addEventListener('sl-input', onBuscar);

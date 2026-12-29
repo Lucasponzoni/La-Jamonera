@@ -203,23 +203,29 @@ a { color: var(--lj-accent); }
   color: var(--lj-text);
 }
 
+/* Círculo del usuario: color sólido propio de cada usuario (JS/ui/header.js lo elige por las iniciales), iniciales en blanco y aro. */
 .topbar-user-btn {
-  width: 36px;
-  height: 36px;
+  --lj-av: #1f5fbf;
+  width: 38px;
+  height: 38px;
   padding: 0;
   border-radius: 50%;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  background: var(--lj-accent-soft);
-  border: 1px solid var(--lj-border-strong);
+  background: var(--lj-av);
+  border: 2px solid var(--lj-surface);
+  box-shadow: 0 0 0 1.5px var(--lj-av), 0 2px 6px rgba(15, 23, 42, .18);
+  cursor: pointer;
+  transition: transform .15s ease, box-shadow .15s ease;
 }
+.topbar-user-btn:hover { transform: translateY(-1px); box-shadow: 0 0 0 1.5px var(--lj-av), 0 4px 12px rgba(15, 23, 42, .22); }
 
 .topbar-user-initials {
   font-weight: 700;
-  font-size: 13px;
-  letter-spacing: 0.02em;
-  color: var(--lj-accent);
+  font-size: 13.5px;
+  letter-spacing: 0.03em;
+  color: #fff;
   text-transform: uppercase;
 }
 
@@ -602,3 +608,17 @@ html.login-protected body {
 /* El color base va en <html>; el body queda transparente para que la capa animada (z-index -1) se vea. */
 html:not(.login-protected) { background: var(--lj-app-bg); }
 html:not(.login-protected) body { background: transparent; }
+
+/* ===== Botones flotantes «Ir arriba» / «Ir abajo» (JS/ui/header.js) ===== */
+.lj-scroll-nav { position: fixed; right: 18px; bottom: 18px; z-index: 900; display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
+.lj-scroll-btn {
+  width: 40px; height: 40px; border-radius: 8px; border: 1px solid var(--lj-border-strong); background: var(--lj-surface); color: var(--lj-text);
+  display: grid; place-items: center; font-size: 14px; cursor: pointer; box-shadow: 0 4px 14px rgba(15, 23, 42, .14);
+  opacity: 0; transform: translateY(8px) scale(.9); visibility: hidden; pointer-events: none;
+  transition: opacity .18s ease, transform .18s ease, visibility 0s linear .18s, background .15s ease;
+}
+.lj-scroll-btn.is-visible { opacity: 1; transform: none; visibility: visible; pointer-events: auto; transition: opacity .18s ease, transform .18s ease, visibility 0s, background .15s ease; }
+.lj-scroll-btn:hover { background: var(--lj-text); color: var(--lj-surface); border-color: var(--lj-text); }
+.lj-scroll-btn:focus-visible { outline: 2px solid var(--lj-accent); outline-offset: 2px; }
+@media (max-width: 767.98px) { .lj-scroll-nav { right: 12px; bottom: 12px; } .lj-scroll-btn { width: 38px; height: 38px; } }
+@media print { .lj-scroll-nav { display: none; } }
