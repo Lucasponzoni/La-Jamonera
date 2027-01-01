@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Trazabilidad · Conformidad del bromatólogo · La Jamonera</title>
+<link rel="icon" type="image/webp" href="./IMG/La Jamonera Cerdito.webp">
+<!-- Página temporal y sin sesión: el bromatólogo responde el informe de trazabilidad. Se borra al analizar la respuesta. -->
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:"Segoe UI",system-ui,-apple-system,Roboto,Arial,sans-serif;color:#1c2430;font-size:15px;line-height:1.55;background:#f6f4ef}
+:root{--hoy:#64748b;--hoybg:#f4f6f9;--nuevo:#0f766e;--nuevobg:#ecfaf7;--acc:#b4532a;--warn:#b45309;--warnbg:#fff8ea;--ok:#15803d;--okbg:#eaf7ee;--no:#b91c1c;--nobg:#fdeeee;--line:#e3e7ee}
+svg{width:1em;height:1em;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;vertical-align:-.15em}
+.wrap{max-width:900px;margin:0 auto;padding:22px 16px 60px}
+.cab{display:flex;align-items:center;gap:14px;border-bottom:2px solid #1c2430;padding-bottom:12px;margin-bottom:14px}
+.cab img{width:54px;height:54px;object-fit:contain;border-radius:12px}
+.cab small{display:block;font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--acc);font-weight:700}
+.cab h1{margin:2px 0 0;font-size:22px;line-height:1.2}
+.intro{color:#374151;margin:0 0 16px}
+.res{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin-bottom:18px}
+.res a{border:1px solid var(--line);border-radius:11px;padding:10px;background:#fff;text-decoration:none;color:inherit}
+.res .ic{width:30px;height:30px;border-radius:8px;display:grid;place-items:center;font-size:16px;background:#f1efe9;color:var(--acc);margin-bottom:6px}
+.res b{display:block;font-size:12.5px;line-height:1.25;margin-bottom:6px}
+.chip{display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:700;padding:2px 8px;border-radius:20px;white-space:nowrap}
+.chip.no{background:var(--nobg);color:var(--no)}.chip.par{background:var(--warnbg);color:var(--warn)}.chip.ok{background:var(--okbg);color:var(--ok)}.chip.fuera{background:#eef2f7;color:#475569}
+.punto{border:1px solid var(--line);border-radius:14px;margin:0 0 16px;overflow:hidden;background:#fff;scroll-margin-top:12px}
+.ph{display:flex;align-items:center;gap:10px;padding:11px 14px;background:#faf8f4;border-bottom:1px solid var(--line)}
+.ph .n{width:34px;height:34px;border-radius:10px;background:#1c2430;color:#fff;display:grid;place-items:center;font-size:17px;flex:none}
+.ph h2{margin:0;font-size:16px;flex:1;line-height:1.25}.ph h2 small{display:block;font-weight:400;color:#6b7280;font-size:12px}
+.cmp{display:grid;grid-template-columns:1fr 28px 1fr;padding:12px 14px 4px}
+.col{border-radius:10px;padding:10px 12px}
+.col.hoy{background:var(--hoybg);border:1px solid #e1e6ee}.col.nuevo{background:var(--nuevobg);border:1px solid #bfe9df}
+.col h3{margin:0 0 4px;font-size:11px;letter-spacing:.12em;text-transform:uppercase;display:flex;align-items:center;gap:5px}
+.col.hoy h3{color:var(--hoy)}.col.nuevo h3{color:var(--nuevo)}
+.col ul{margin:0;padding-left:18px}.col li{margin:2px 0}
+.arr{display:grid;place-items:center;color:#9aa4b2;font-size:18px}
+.ej{margin:8px 14px 4px;border:1px dashed #cfd6e0;border-radius:10px;padding:8px 12px;font-size:13.5px}
+.ej b.n{color:var(--nuevo)}
+.tabla{overflow-x:auto;margin:8px 14px 4px}
+table{border-collapse:collapse;width:100%;font-size:13.5px}
+th{text-align:left;font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;color:#6b7280;border-bottom:1.5px solid #cbd2dc;padding:6px}
+td{border-bottom:1px solid var(--line);padding:6px;vertical-align:top}
+.conf{margin:8px 14px 14px;background:var(--warnbg);border:1px solid #f4d9a8;border-radius:10px;padding:10px 12px}
+.conf h4{margin:0 0 6px;font-size:12px;color:var(--warn);letter-spacing:.06em;text-transform:uppercase;display:flex;align-items:center;gap:5px}
+.q{padding:8px 0;border-top:1px solid #f1e2c2}.q:first-of-type{border-top:none}
+.q p{margin:0 0 6px}
+.op{display:flex;flex-wrap:wrap;gap:6px}
+.op label{display:inline-flex;align-items:center;gap:6px;border:1.5px solid #d8cfbd;background:#fff;border-radius:9px;padding:5px 12px;cursor:pointer;font-size:14px;user-select:none}
+.op input{accent-color:#0f766e;width:16px;height:16px;margin:0}
+.op label:has(input:checked){border-color:#0f766e;background:#ecfaf7;font-weight:600}
+textarea,input[type=text]{width:100%;font:inherit;font-size:14px;border:1.5px solid #d8cfbd;border-radius:9px;padding:7px 10px;background:#fff;margin-top:6px}
+textarea{min-height:58px;resize:vertical}
+textarea:focus,input[type=text]:focus{outline:2px solid #0f766e33;border-color:#0f766e}
+.tq{margin-top:6px}.tq[hidden]{display:none}
+.tripa td:last-child{min-width:250px}
+.firma{border:1.5px solid #1c2430;border-radius:14px;padding:14px 16px;background:#fff}
+.firma h2{margin:0 0 8px;font-size:17px;display:flex;align-items:center;gap:7px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+.grid2 label{font-size:13px;font-weight:600}
+.enviar{margin-top:14px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+button{font:inherit;font-weight:700;font-size:15px;background:#1c2430;color:#fff;border:none;border-radius:10px;padding:11px 22px;cursor:pointer;display:inline-flex;align-items:center;gap:8px}
+button:disabled{opacity:.55;cursor:wait}
+.msg{font-size:14px}.msg.err{color:var(--no)}
+.gracias{display:none;text-align:center;background:#fff;border:1px solid var(--line);border-radius:14px;padding:40px 20px}
+.gracias .big{font-size:46px;color:var(--ok)}
+.gracias h2{margin:8px 0 4px}
+.pie{font-size:12px;color:#8a94a3;margin-top:12px}
+@media (max-width:720px){.res{grid-template-columns:1fr 1fr}.cmp{grid-template-columns:1fr}.arr{transform:rotate(90deg);padding:4px 0}.grid2{grid-template-columns:1fr}.cab h1{font-size:19px}}
+</style>
+</head>
+<body>
+<svg style="display:none" xmlns="http://www.w3.org/2000/svg">
+<symbol id="cal" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18M8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h.01"/></symbol>
+<symbol id="doc" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M9 13h6M9 17h6M9 9h1"/></symbol>
+<symbol id="link" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></symbol>
+<symbol id="flask" viewBox="0 0 24 24"><path d="M9 3h6M10 3v6L4.5 19a2 2 0 0 0 1.8 3h11.4a2 2 0 0 0 1.8-3L14 9V3"/><path d="M7 15h10"/></symbol>
+<symbol id="truck" viewBox="0 0 24 24"><path d="M1 4h14v12H1zM15 9h4l4 4v3h-8z"/><circle cx="5.5" cy="18.5" r="2"/><circle cx="18.5" cy="18.5" r="2"/></symbol>
+<symbol id="now" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+<symbol id="new" viewBox="0 0 24 24"><path d="M12 3l2.6 5.6L20 9.3l-4 4 1 5.7-5-2.8-5 2.8 1-5.7-4-4 5.4-.7z"/></symbol>
+<symbol id="arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+<symbol id="q" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3M12 17h.01"/></symbol>
+<symbol id="chk" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+<symbol id="half" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3v18"/></symbol>
+<symbol id="x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+<symbol id="pen" viewBox="0 0 24 24"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></symbol>
+<symbol id="send" viewBox="0 0 24 24"><path d="M22 2 11 13M22 2l-7 20-4-9-9-4z"/></symbol>
+</svg>
+
+<div class="wrap">
+<div class="cab">
+  <img src="./IMG/La Jamonera Cerdito.webp" alt="">
+  <div><small>Frigorífico La Jamonera S.A. · RNE 21-85083</small><h1>Actualización del sistema de trazabilidad<br>Situación actual y cambios propuestos</h1></div>
+</div>
+
+<div id="formulario">
+<p class="intro">Este formulario responde, punto por punto, a su documento <b>«Actualización del sistema de trazabilidad y producción»</b>. En cada punto se muestra <b>cómo trabajamos hoy</b> y <b>cómo quedaría con el cambio</b>. Al final de cada punto hay preguntas para que las responda, y al pie, la conformidad. <b>No hace falta usuario ni contraseña</b>: al tocar «Enviar respuesta» nos llega directamente.</p>
+
+<div class="res">
+  <a href="#p1"><div class="ic"><svg><use href="#cal"/></svg></div><b>1. Vencimiento interno de 3 días</b><span class="chip no"><svg><use href="#x"/></svg>A implementar</span></a>
+  <a href="#p2"><div class="ic"><svg><use href="#doc"/></svg></div><b>2. Documentación en la recepción</b><span class="chip par"><svg><use href="#half"/></svg>Parcial</span></a>
+  <a href="#p3"><div class="ic"><svg><use href="#link"/></svg></div><b>3. Tripas, redes e hilos</b><span class="chip par"><svg><use href="#half"/></svg>Parcial</span></a>
+  <a href="#p4"><div class="ic"><svg><use href="#flask"/></svg></div><b>4. Batch de sal interna y externa</b><span class="chip no"><svg><use href="#x"/></svg>A implementar</span></a>
+  <a href="#p5"><div class="ic"><svg><use href="#truck"/></svg></div><b>5. Leyenda 24 hs en PT propios</b><span class="chip fuera"><svg><use href="#pen"/></svg>Formulario en papel</span></a>
+</div>
+
+<form id="f" autocomplete="off">
+
+<section class="punto" id="p1">
+  <div class="ph"><div class="n"><svg><use href="#cal"/></svg></div><h2>1 · Ingreso de carnes y fecha de vencimiento interna<small>Aptitud máxima de 3 días corridos para carne destinada a elaboración</small></h2></div>
+  <div class="cmp">
+    <div class="col hoy"><h3><svg><use href="#now"/></svg>Hoy</h3><ul>
+      <li>Si el PT trae un vencimiento único, se carga ese.</li>
+      <li>Si el PT trae un rango de fechas o no trae fecha: <b>faena + 7 días</b>.</li>
+      <li>Recepción = fecha de emisión del PT (cuando el remito es anterior).</li>
+      <li>El sistema no deja usar en producción un lote vencido.</li>
+      <li>En diciembre, la media res entró con unos 7 días de vida útil y el cuarto delantero con 5.</li></ul></div>
+    <div class="arr"><svg><use href="#arrow"/></svg></div>
+    <div class="col nuevo"><h3><svg><use href="#new"/></svg>Con el cambio</h3><ul>
+      <li>Faena el mismo día del ingreso: <b>faena + 3 días corridos</b>.</li>
+      <li>El PT no informa faena: <b>recepción + 3 días corridos</b>.</li>
+      <li>Faena anterior al ingreso: <b>recepción + 3 días corridos</b>.</li>
+      <li>En la práctica, siempre queda <b>recepción + 3 días</b>, aunque el PT declare más.</li>
+      <li>La fecha de faena se sigue registrando en el lote (tropa-faena).</li></ul></div>
+  </div>
+  <div class="ej"><b>Ejemplo real:</b> media res con faena 29/12, recibida 31/12. Hoy vence el <b>05/01</b> (faena + 7); con el cambio vencería el <b class="n">03/01</b> (recepción + 3).</div>
+  <div class="conf"><h4><svg><use href="#q"/></svg>Para confirmar</h4>
+    <div class="q"><p>1. ¿La carne puede usarse <b>hasta el día 3 inclusive</b>? (ingreso 10/11 → se usa hasta el 13/11 y el 14/11 ya no)</p><div class="op" data-n="p1_dia3_inclusive"></div></div>
+    <div class="q"><p>2. ¿Se aplica también a la carne <b>congelada</b>? Ejemplo: la pechuga de pollo IQF, que hoy se carga con el vencimiento del rótulo (unos 40 días), y la grasa de cerdo congelada.</p><div class="op" data-n="p1_congelada"></div></div>
+    <div class="q"><p>3. ¿Se aplica también al cerdo que llega con guía ASSAL (sin fecha de faena)? En ese caso sería recepción + 3.</p><div class="op" data-n="p1_guia_assal"></div></div>
+    <div class="q"><p>4. ¿Se aplica sólo a los ingresos nuevos, desde la fecha de su conformidad?</p><div class="op" data-n="p1_solo_nuevos"></div></div>
+    <div class="q"><p>5. Los cortes que salen del <b>desposte</b> de una media res, ¿mantienen el vencimiento de la media res?</p><div class="op" data-n="p1_desposte"></div></div>
+    <div class="q"><p>Observaciones del punto 1 (opcional)</p><textarea name="p1_obs"></textarea></div>
+  </div>
+</section>
+
+<section class="punto" id="p2">
+  <div class="ph"><div class="n"><svg><use href="#doc"/></svg></div><h2>2 · Respaldo documental en la recepción<small>PT, certificado sanitario, rótulos, remito y factura vinculados a cada lote</small></h2></div>
+  <div class="cmp">
+    <div class="col hoy"><h3><svg><use href="#now"/></svg>Hoy</h3><ul>
+      <li>Cada ingreso de carne vacuna y porcina con PT lleva adjunta una <b>ficha</b> con la hoja del PT y el renglón marcado. En diciembre, el 100 % de los ingresos la tienen.</li>
+      <li>Se adjunta la factura; mientras no llega, una <b>constancia de recepción</b> firmada.</li>
+      <li>El remito, la solicitud del certificado sanitario y los rótulos se escanean y se archivan, pero <b>no quedan vinculados al lote</b> en el sistema.</li>
+      <li><b>Pollo:</b> se carga con la factura; no tiene PT adjunto.</li></ul></div>
+    <div class="arr"><svg><use href="#arrow"/></svg></div>
+    <div class="col nuevo"><h3><svg><use href="#new"/></svg>Con el cambio</h3><ul>
+      <li>Cada lote de carne vacuna, porcina y aviar tendrá adjuntos en el sistema:</li>
+      <li><svg><use href="#chk"/></svg> Permiso de Tránsito</li>
+      <li><svg><use href="#chk"/></svg> Certificado sanitario</li>
+      <li><svg><use href="#chk"/></svg> Rótulos originales (foto)</li>
+      <li><svg><use href="#chk"/></svg> Remito y factura (o constancia hasta que llegue)</li>
+      <li>Si falta algún documento, queda anotado en el lote.</li></ul></div>
+  </div>
+  <div class="conf"><h4><svg><use href="#q"/></svg>Para confirmar</h4>
+    <div class="q"><p>1. Para el <b>pollo</b>, ¿qué documento hace las veces de PT? ¿Debemos pedirlo al proveedor en cada entrega?</p><textarea name="p2_pollo_documento"></textarea></div>
+    <div class="q"><p>2. ¿Basta con la <b>solicitud de certificado sanitario</b> que acompaña al PT (la emite el frigorífico y la firma el responsable)?</p><div class="op" data-n="p2_solicitud_alcanza"></div></div>
+    <div class="q"><p>3. Cuando el proveedor no entrega rótulos, ¿alcanza con dejarlo anotado en el lote?</p><div class="op" data-n="p2_sin_rotulo_anotar"></div></div>
+    <div class="q"><p>Observaciones del punto 2 (opcional)</p><textarea name="p2_obs"></textarea></div>
+  </div>
+</section>
+
+<section class="punto" id="p3">
+  <div class="ph"><div class="n"><svg><use href="#link"/></svg></div><h2>3 · Insumos y envases primarios en las planillas de producción<small>Tripas en embutidos; redes e hilos en salazones y piezas enteras</small></h2></div>
+  <div class="cmp">
+    <div class="col hoy"><h3><svg><use href="#now"/></svg>Hoy</h3><ul>
+      <li>En <b>chorizo especial y parrillero</b> la tripa ya figura en la receta (tripa vacuna orilla, 157,7 m cada 100 kg). En la planilla sale con lote, vencimiento y proveedor.</li>
+      <li>En el resto de los embutidos la tripa no figura.</li>
+      <li>Redes e hilos están en el inventario, con lote, pero <b>no figuran</b> en las planillas de bondiola ni de jamones.</li></ul></div>
+    <div class="arr"><svg><use href="#arrow"/></svg></div>
+    <div class="col nuevo"><h3><svg><use href="#new"/></svg>Con el cambio</h3><ul>
+      <li>Cada embutido lleva su tripa en la receta. Cada producción toma el lote de tripa en uso y la planilla muestra lote, vencimiento y proveedor.</li>
+      <li>Bondiola y jamones llevan red y/o hilo como <b>envase primario</b>, con lote y vencimiento en la planilla.</li></ul></div>
+  </div>
+  <div class="conf"><h4><svg><use href="#q"/></svg>¿Es correcto el insumo que proponemos para cada producto?</h4>
+    <div class="tabla"><table class="tripa">
+      <thead><tr><th>Producto</th><th>Insumo de contacto</th><th>Hoy</th><th>¿Es el correcto?</th></tr></thead>
+      <tbody id="tripas"></tbody>
+    </table></div>
+  </div>
+  <div class="conf"><h4><svg><use href="#q"/></svg>Para confirmar</h4>
+    <div class="q"><p>1. ¿Agregamos también la tripa en la <b>salchicha fresca</b>, aunque no esté en su documento?</p><div class="op" data-n="p3_salchicha_agregar"></div></div>
+    <div class="q"><p>2. ¿Va también red en la <b>panceta salada</b> y en el <b>lomo de cerdo cocido</b>, si se atan?</p><div class="op" data-n="p3_red_panceta_lomo"></div></div>
+    <div class="q"><p>3. Para redes e hilos sin vencimiento del fabricante, ¿qué vencimiento se registra? Nuestra propuesta es 12 meses desde el ingreso, igual que las tripas.</p><div class="op" data-n="p3_vto_redes" data-op="De acuerdo con 12 meses|Otro (indicar abajo)"></div><textarea name="p3_vto_redes_detalle" placeholder="Si elige otro, indique cuál"></textarea></div>
+    <div class="q"><p>Observaciones del punto 3 (opcional)</p><textarea name="p3_obs"></textarea></div>
+  </div>
+</section>
+
+<section class="punto" id="p4">
+  <div class="ph"><div class="n"><svg><use href="#flask"/></svg></div><h2>4 · Batch de sal interna y sal externa para jamones<small>Igual al procedimiento vigente de chorizo y morcilla</small></h2></div>
+  <div class="cmp">
+    <div class="col hoy"><h3><svg><use href="#now"/></svg>Hoy</h3><ul>
+      <li>Hay 3 batches con planilla y lote propio: <b>adobo chorizo especial</b>, <b>adobo chorizo parrillero</b> y <b>adobo morcilla</b>.</li>
+      <li>Los jamones toman sal, azúcar, nitrito, nitrato y eritorbato <b>sueltos</b>. Cada lote queda registrado en la planilla del jamón, pero no hay una preparación con lote propio.</li></ul></div>
+    <div class="arr"><svg><use href="#arrow"/></svg></div>
+    <div class="col nuevo"><h3><svg><use href="#new"/></svg>Con el cambio</h3><ul>
+      <li>Dos batches nuevos: <b>sal de cura interna</b> y <b>sal de cura externa</b>.</li>
+      <li>Cada preparación lleva su planilla con número de lote propio y los lotes de sal y de cada ingrediente.</li>
+      <li>Las recetas de jamón usan estas mezclas. En la planilla del jamón figura el lote del batch, y desde ahí se llega a cada lote de sal.</li></ul></div>
+  </div>
+  <div class="conf"><h4><svg><use href="#q"/></svg>Para confirmar</h4>
+    <div class="q"><p>1. ¿Qué lleva cada mezcla y en qué proporción? Nuestra propuesta es sal, nitrito, nitrato, azúcar y eritorbato para la interna; para la externa, ¿sólo sal?</p><textarea name="p4_composicion" placeholder="Sal interna: …&#10;Sal externa: …"></textarea></div>
+    <div class="q"><p>2. ¿La <b>bondiola curada</b> y la <b>panceta</b> usan también estas mezclas, o sólo los jamones?</p><div class="op" data-n="p4_bondiola_panceta" data-op="Sólo jamones|También bondiola y panceta|Sólo bondiola|Sólo panceta"></div></div>
+    <div class="q"><p>3. ¿Qué vencimiento tiene una preparación de sal? Nuestra propuesta es el del ingrediente que vence primero.</p><div class="op" data-n="p4_vto" data-op="De acuerdo|Otro (indicar abajo)"></div><textarea name="p4_vto_detalle" placeholder="Si elige otro, indique cuál"></textarea></div>
+    <div class="q"><p>Observaciones del punto 4 (opcional)</p><textarea name="p4_obs"></textarea></div>
+  </div>
+</section>
+
+<section class="punto" id="p5">
+  <div class="ph"><div class="n"><svg><use href="#truck"/></svg></div><h2>5 · Permisos de tránsito propios (reparto y ventas)<small>Leyenda obligatoria al pie del formulario</small></h2></div>
+  <div class="cmp">
+    <div class="col hoy"><h3><svg><use href="#now"/></svg>Hoy</h3><ul>
+      <li>El PT propio del reparto se completa a mano en el formulario de papel. El sistema no lo emite.</li>
+      <li>La leyenda del pie no está indicada en el procedimiento vigente.</li></ul></div>
+    <div class="arr"><svg><use href="#arrow"/></svg></div>
+    <div class="col nuevo"><h3><svg><use href="#new"/></svg>Con el cambio</h3><ul>
+      <li>En cada PT propio se completa siempre el pie: <b>«Esta guía tiene una validez de 24 hs.»</b></li>
+      <li>Opcional: usar un formulario impreso que ya traiga la leyenda, para que no dependa de quien lo llena.</li></ul></div>
+  </div>
+  <div class="conf"><h4><svg><use href="#q"/></svg>Para confirmar</h4>
+    <div class="q"><p>1. ¿Sirve un sello o un formulario con la leyenda ya impresa, o tiene que escribirse a mano en cada guía?</p><div class="op" data-n="p5_leyenda" data-op="Impreso o sello|A mano"></div></div>
+    <div class="q"><p>Observaciones del punto 5 (opcional)</p><textarea name="p5_obs"></textarea></div>
+  </div>
+</section>
+
+<div class="firma">
+  <h2><svg><use href="#pen"/></svg>Conformidad del bromatólogo</h2>
+  <p style="margin:0 0 8px">Revisé los cambios propuestos en los puntos 1 a 5 y las respuestas marcadas en cada uno.</p>
+  <div class="op" data-n="conformidad" data-op="Conforme, se pueden aplicar|Conforme con las observaciones de abajo|No conforme"></div>
+  <textarea name="observaciones_generales" placeholder="Observaciones generales (opcional)"></textarea>
+  <div class="grid2">
+    <div><label for="nom">Nombre y apellido *</label><input type="text" id="nom" name="nombre" required maxlength="120"></div>
+    <div><label for="mat">Matrícula *</label><input type="text" id="mat" name="matricula" required maxlength="60"></div>
+  </div>
+  <div class="enviar"><button type="submit" id="btn"><svg><use href="#send"/></svg>Enviar respuesta</button><span class="msg" id="msg"></span></div>
+</div>
+</form>
+<p class="pie">Frigorífico La Jamonera S.A. · Los cambios se aplicarán a partir de la fecha de conformidad; los lotes ya cargados conservan su registro original.</p>
+</div>
+
+<div class="gracias" id="gracias">
+  <div class="big"><svg><use href="#chk"/></svg></div>
+  <h2>¡Gracias! Recibimos su respuesta.</h2>
+  <p>La vamos a revisar y a aplicar los cambios que confirmó. Ya puede cerrar esta página.</p>
+</div>
+</div>
+
+<script src="./JS/data/config.js?v=202612291750"></script>
+<script>
+(function () {
+  // Opciones Sí / No (o las de data-op) para cada pregunta.
+  document.querySelectorAll('.op[data-n]').forEach(function (box) {
+    var ops = (box.dataset.op || 'Sí|No').split('|');
+    box.innerHTML = ops.map(function (o) {
+      return '<label><input type="radio" name="' + box.dataset.n + '" value="' + o.replace(/"/g, '&quot;') + '">' + o + '</label>';
+    }).join('');
+  });
+
+  // Tabla de insumos de contacto: ¿es el correcto? Si no, cuál.
+  var T = [
+    ['chorizo_especial', 'Chorizo especial', 'Tripa vacuna orilla (cal. 38/40)', 'ok'],
+    ['chorizo_parrillero', 'Chorizo parrillero', 'Tripa vacuna orilla (cal. 38/40)', 'ok'],
+    ['chorimax', 'Chori max', 'Tripa vacuna orilla (cal. 38/40)', 'no'],
+    ['morcilla', 'Morcilla y morcilla dulce', 'Tripa gorda', 'no'],
+    ['salamin', 'Salamín', 'Tripa de colágeno cal. 50', 'no'],
+    ['salchicha', 'Salchicha fresca', 'Tripa de colágeno cal. 24', 'no'],
+    ['bondiola', 'Bondiola curada', 'Red elástica para bondiolas + hilo', 'no'],
+    ['jamon_ch', 'Jamón crudo con hueso', 'Red + hilo', 'no'],
+    ['jamon_sh', 'Jamón crudo sin hueso', 'Red + hilo', 'no']
+  ];
+  document.getElementById('tripas').innerHTML = T.map(function (t) {
+    var n = 'p3_insumo_' + t[0];
+    var chip = t[3] === 'ok' ? '<span class="chip ok"><svg><use href="#chk"/></svg>En planilla</span>' : '<span class="chip no"><svg><use href="#x"/></svg>No figura</span>';
+    return '<tr><td><b>' + t[1] + '</b></td><td>' + t[2] + '</td><td>' + chip + '</td><td>' +
+      '<div class="op"><label><input type="radio" name="' + n + '_correcto" value="Sí">Sí</label><label><input type="radio" name="' + n + '_correcto" value="No">No</label></div>' +
+      '<div class="tq" hidden><input type="text" name="' + n + '_cual" placeholder="¿Cuál corresponde?" maxlength="200"></div></td></tr>';
+  }).join('');
+  document.getElementById('tripas').addEventListener('change', function (e) {
+    if (!e.target.name || !/_correcto$/.test(e.target.name)) return;
+    var tq = e.target.closest('td').querySelector('.tq');
+    tq.hidden = e.target.value !== 'No';
+    if (!tq.hidden) tq.querySelector('input').focus();
+  });
+
+  var f = document.getElementById('f'), btn = document.getElementById('btn'), msg = document.getElementById('msg');
+  f.addEventListener('submit', function (e) {
+    e.preventDefault();
+    if (!f.querySelector('input[name="conformidad"]:checked')) { msg.className = 'msg err'; msg.textContent = 'Marque una opción de conformidad.'; return; }
+    var datos = { enviado: new Date().toISOString(), agente: navigator.userAgent.slice(0, 200) };
+    new FormData(f).forEach(function (v, k) { v = String(v).trim(); if (v) datos[k] = v.slice(0, 4000); });
+    var CFG = window.LJ_SUPABASE;
+    btn.disabled = true; msg.className = 'msg'; msg.textContent = 'Enviando…';
+    fetch(CFG.url + '/rest/v1/rpc/bromato_responder', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', apikey: CFG.key, Authorization: 'Bearer ' + CFG.key },
+      body: JSON.stringify({ p: datos })
+    }).then(function (r) {
+      if (!r.ok) return r.text().then(function (t) { throw new Error(t || r.status); });
+      document.getElementById('formulario').style.display = 'none';
+      document.getElementById('gracias').style.display = 'block';
+      window.scrollTo(0, 0);
+    }).catch(function () {
+      btn.disabled = false; msg.className = 'msg err';
+      msg.textContent = 'No se pudo enviar. Revise la conexión e intente de nuevo.';
+    });
+  });
+})();
+</script>
+</body>
+</html>
